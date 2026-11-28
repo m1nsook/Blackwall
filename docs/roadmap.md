@@ -12,7 +12,7 @@ Development began 28 November 2026. The required direction is an operational lan
 - Specify experiments with acceptance criteria before choosing technologies.
 - Select licensing terms before accepting external contributions or reusing code.
 
-Exit: Owner-approved design goals and a ranked, documented research backlog.
+Exit: Documented design goals consistent with the owner's requirements and a ranked research backlog. Technical decisions proceed under delegated authority; escalate changes to product scope or major usability trade-offs.
 
 ## Phase 1 — Feasibility
 
