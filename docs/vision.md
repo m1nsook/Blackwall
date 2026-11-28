@@ -1,6 +1,6 @@
 # Blackwall language design charter
 
-Status: Draft for review — 28 November 2026.
+Status: Initial charter accepted under delegated technical authority — 28 November 2026. Validation pending.
 
 ## Established requirements
 
@@ -12,13 +12,13 @@ Blackwall must not depend on any specific application, game, existing mod framew
 
 The owner prioritizes an intelligent, easy-to-use language. Prefer readable code, useful inference, predictable defaults, low configuration burden, integrated tooling and actionable diagnostics. Avoid transferring unnecessary implementation complexity to users. Convenience must not conceal unsafe operations or surprising semantics. Evaluate usability with representative programs and diagnostic examples rather than syntax aesthetics alone.
 
-## Proposed identity
+## Selected identity
 
 Blackwall should investigate reliable, readable programming with first-class native application embedding. Its initial audience may include application extension authors, developers building plugin systems and general-purpose utility developers. Embeddability is a candidate specialization, not a restriction on where programs may run.
 
 This is a hypothesis to validate against existing languages, particularly Lua, Luau, AngelScript and Wren. Distinctive syntax alone is not sufficient differentiation.
 
-## Proposed principles
+## Selected principles
 
 - Define observable semantics before choosing a backend.
 - Prefer simple, composable features and useful compile-time guarantees.
@@ -30,7 +30,7 @@ This is a hypothesis to validate against existing languages, particularly Lua, L
 
 ## Non-goals for the first operational milestone
 
-A production-ready SDK, public package registry, optimizing JIT, complete debugger, self-hosting compiler and exhaustive standard library are not prerequisites. Rust is selected as the primary implementation language (see ADR-0003). The initial execution model is a stack-oriented bytecode interpreter (ADR-0004); automatic ordinary memory management is selected (ADR-0006). Collector validation, resource contracts and detailed syntax remain open.
+A production-ready SDK, public package registry, optimizing JIT, complete debugger, self-hosting compiler and exhaustive standard library are not prerequisites. Rust is selected as the primary implementation language (see ADR-0003). The initial execution model is a stack-oriented bytecode interpreter (ADR-0004); automatic ordinary memory management is selected (ADR-0006). Collector validation and full resource contracts remain open. The first executable grammar and runtime contracts are documented separately; future language syntax remains open.
 
 ## Historical foundation
 

@@ -40,6 +40,8 @@ The initial type-system selection is in [ADR-0005](../decisions/0005-type-system
 
 The memory strategy and its staged validation protocol are documented in [ADR-0006](../decisions/0006-memory-management.md) and [memory management research](memory-management.md).
 
+The remaining initial architecture is grouped in [foundation decisions](../decisions/0007-0013-foundation.md). The active [M0 implementation contract](../implementation/first-executable.md) defines the first shared correctness gates. Experiments remain outstanding.
+
 ## Method
 
 Start with comparable workloads and define thresholds before running benchmarks. Record source revision, platform, toolchain, command, test data, results and limitations. Use negative tests, conformance tests and fuzzing when applicable. Compare implementation complexity and maintenance burden as well as performance.
