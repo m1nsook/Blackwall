@@ -53,8 +53,22 @@ guest allocations and instruction dispatch. Blocking host output and process OOM
 remain outside the VM's control. Backend benchmarking, tracing collection and
 native host integration remain future work.
 
+## Active milestone M1 — language expansion and managed heap
+
+M0 is merged (PR #11). Final head 44b375d passed all three hosted conformance jobs: https://github.com/m1nsook/Blackwall/actions/runs/46160895164. M1 is a single integrated implementation milestone, not a production release.
+
+Read the [language specification](docs/specification/language-m1.md), [heap contract](docs/implementation/managed-heap-m1.md), and [acceptance gates](docs/implementation/m1-acceptance.md). These contracts are initial engineering selections; validate and document any necessary corrections before departing from them.
+
+- [ ] Baseline M0 and inspect current frontend/runtime.
+- [ ] Extend canonical types, numeric literals, conversions, grammar and HIR.
+- [ ] Implement optionals, arrays, nominal structs/enums and interpolation.
+- [ ] Extend bytecode verifier and integrate bounded managed heap with precise tracing.
+- [ ] Add diagnostics, stress GC and deterministic adversarial/conformance tests.
+- [ ] Verify debug/release, exact example output, formatting, Clippy and three-platform CI.
+- [ ] Record exploratory collector measurements, documented limitations and reviewed completion.
+
+No M1 Rust implementation, tests or benchmarks exist yet. The design is ready for implementation after this batch is merged. Use Codex's configured Rust environment to execute and verify it.
+
 ### Next milestones
 
-M1 adds richer types, aggregates and a tracing heap. M2 adds modules and local
-packages. M3 validates embedding through an independent native host. M4 covers
-tooling, distribution and stabilization. SDK work belongs in a separate repository.
+M2 adds modules and local packages. M3 validates embedding through an independent native host. M4 covers tooling, distribution and stabilization. SDK work belongs in a separate repository.
