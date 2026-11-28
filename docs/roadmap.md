@@ -40,7 +40,7 @@ The independent Cyberpunk SDK is a separate repository and roadmap. It may consu
 
 ## Active development batch
 
-M0, [first executable Blackwall program](implementation/first-executable.md), and M1, [language expansion and managed heap](implementation/m1-acceptance.md), are merged. The active milestone is M2, [modules and local packages](implementation/m2-acceptance.md). See [PLANS.md](../PLANS.md) for handoff and validation status. Feasibility work and the first implementation can overlap where bounded experiments support the selected contracts. Avoid one PR per small decision.
+M0, [first executable Blackwall program](implementation/first-executable.md), and M1, [language expansion and managed heap](implementation/m1-acceptance.md), are merged. M2, [modules and local packages](implementation/m2-acceptance.md), is also merged. The active milestone is M3, [native embedding and interoperability](implementation/m3-acceptance.md). See [PLANS.md](../PLANS.md) for handoff and validation status. Feasibility work and the first implementation can overlap where bounded experiments support the selected contracts. Avoid one PR per small decision.
 
 ## Scheduling policy
 
