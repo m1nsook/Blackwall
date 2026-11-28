@@ -4,7 +4,7 @@ Status: Draft for review — 28 November 2026.
 
 ## Established requirements
 
-Blackwall is an independent, general-purpose, cross-platform programming language. Its source extension is `.bw`, its compiler is `bwc`, and development began on 28 November 2026. The goal is a functional implementation at some level during 2027, not a fixed release deadline. The development model is open source; a license has not yet been selected.
+Blackwall is an independent, general-purpose, cross-platform programming language. Its source extension is `.bw`, its compiler is `bwc`, and development began on 28 November 2026. The goal is a functional implementation at some level during 2027, not a fixed release deadline. The development model is open source, under MIT OR Apache-2.0 (ADR-0014).
 
 Blackwall must not depend on any specific application, game, existing mod framework or source language for its semantics. The Cyberpunk 2077 SDK is a separate future repository and consumer of Blackwall's public integration interfaces.
 
