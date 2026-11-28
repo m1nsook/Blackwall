@@ -16,13 +16,13 @@ Exit: Documented design goals consistent with the owner's requirements and a ran
 
 ## Phase 1 — Feasibility
 
-Evaluate implementation languages, execution backends, type semantics, memory representation and host integration. Use bounded experiments; record failures, benchmarks and reproducible commands.
+Validate the selected Rust implementation stack and evaluate execution backends, type semantics, memory representation and host integration. Use bounded experiments; record failures, benchmarks and reproducible commands.
 
 Exit: Enough evidence to select an initial implementation architecture, with unresolved risks documented.
 
 ## Phase 2 — First executable vertical slice (2027 target)
 
-Proposed minimum: accept a .bw file; parse and check a small program; execute functions, variables, arithmetic and control flow; report invalid programs with source locations; run conformance tests. The compiler implementation and execution route remain open.
+Proposed minimum: accept a .bw file; parse and check a small program; execute functions, variables, arithmetic and control flow; report invalid programs with source locations; run conformance tests. Rust is the selected compiler implementation language; the execution route remains open.
 
 Exit: A reproducible standalone demonstration on at least one supported host, with a documented route to cross-platform operation.
 
