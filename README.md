@@ -1,6 +1,6 @@
 # Blackwall
 
-Blackwall is an independent, general-purpose programming language and toolchain under architectural research and conceptual design.
+Blackwall is an independent, general-purpose programming language and toolchain with an experimental compiler and interpreter.
 
 - Source extension: `.bw`
 - Compiler: `bwc`
@@ -11,6 +11,29 @@ Blackwall is an independent, general-purpose programming language and toolchain 
 ## Scope
 
 This repository establishes the language, compiler, execution model, standard library, tooling and general-purpose interoperability foundation. The planned Cyberpunk 2077 SDK will be developed in a separate repository as the first major integration. Game-specific functionality and dependencies do not belong here.
+
+## Quick start
+
+Install [rustup](https://rustup.rs/) and the platform linker required by Rust. The
+repository selects Rust 1.100.1 with rustfmt and Clippy via
+[`rust-toolchain.toml`](rust-toolchain.toml). From the checkout root:
+
+```sh
+cargo run --locked --bin bwc -- check examples/hello.bw
+cargo run --locked --release --bin bwc -- run examples/hello.bw
+```
+
+`check` succeeds silently. `run` prints:
+
+```text
+Blackwall
+3
+```
+
+To put `bwc` on your Cargo bin path, run `cargo install --locked --path .`.
+See the [grammar](docs/specification/grammar-v0.md) for supported constructs and
+the [implementation contract](docs/implementation/first-executable.md) for
+diagnostics, exit codes and execution limits.
 
 ## Project documents
 
@@ -39,7 +62,7 @@ Use issues to track research questions, architectural decisions, implementation 
 
 ## Status
 
-Initial architectural contracts selected; first executable milestone planned, not implemented. No compiler or runtime implementation exists yet. Licensed under MIT OR Apache-2.0.
+M0 implements the first executable language slice. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
 
 ## License
 

@@ -1,14 +1,14 @@
 # M0 implementation contract and acceptance gates
 
-Status: planned, not implemented.
+Status: implemented for M0. See [PLANS.md](../../PLANS.md) for verification status.
 
 ## Deliverable
 
 From a clean checkout with the documented Rust toolchain, build bwc and execute a .bw source file using a statically checked stack bytecode VM. Deliver meaningful source errors and controlled execution failures. Keep public UX limited to bwc check FILE and bwc run FILE; no binary artifact format, package manager or native API yet.
 
-## Proposed repository layout
+## Repository layout
 
-Start with one Cargo package containing a reusable library and a thin bwc binary. Use modules for source/diagnostics, lexer, parser, AST, semantic analysis, HIR, bytecode, verification, runtime and host output. Keep tests and examples separate. Split crates only when dependency boundaries or reuse justify it. No empty toolchain packages. Pin a tested stable Rust toolchain and lockfile; initially aim for zero third-party dependencies. Exact versions require actual builds.
+Start with one Cargo package containing a reusable library and a thin bwc binary. Use modules for source/diagnostics, lexer, parser, AST, semantic analysis, HIR, bytecode, verification, runtime and host output. Keep tests and examples separate. Split crates only when dependency boundaries or reuse justify it. No empty toolchain packages. The workspace uses a single package, Rust edition 2024, a pinned Rust 1.100.1 toolchain and a lockfile with zero third-party dependencies.
 
 ## Bytecode contract
 
@@ -20,13 +20,44 @@ Verifier: validate function IDs, constant indices, local slots, target indices, 
 
 Provisional engineering defaults (not performance claims): 1 MiB source, 100k tokens, 128 syntax nesting, 100 diagnostic records, 1 million guest instructions per invocation, 128 guest call frames, 65,536 total operand values and 64 MiB documented guest allocation budget. Treat these as configurable internal defaults; account for locals, constant storage and string buffers within documented scope or explicitly cap them separately. Avoid native recursion for VM calls. Check arithmetic, indices, counters and sizes; use checked allocation where practical. A process may still fail from OOM and these limits are not OS isolation. Verify budget exhaustion and cleanup deterministically.
 
+## Implementation details
+
+- The lexer and parser stop at the first diagnostic. The semantic checker still
+  checks unreachable statements in otherwise valid programs, then omits them
+  during lowering. Syntax depth also bounds the height of expression trees so
+  flat operator chains cannot move an unbounded recursion into later phases.
+- Each declaration has a unique local slot. Lexical lookup makes a slot
+  inaccessible after scope exit. Its value can remain live until the next store
+  to that slot or until the frame unwinds.
+- The verifier checks structural operands in all instructions. It propagates
+  stack types and definite local initialization through reachable basic blocks.
+  It bounds visits and copied or merged abstract state with a combined work
+  allowance of 16,777,216 units per module. Exhaustion is a source rejection.
+- A runtime instance borrows an immutable verified program. Each invocation
+  starts with fresh frames, operands and budgets. A trap or output I/O error
+  releases invocation state and returns the runtime to Ready. An invariant
+  error or unwinding host panic leaves it Faulted. Closing an instance is
+  terminal. Exclusive Rust borrowing prevents safe reentrancy on an instance.
+- The allocation budget charges cumulative local slot storage and concatenated
+  string payloads plus their Rust String values. Charges are applied before
+  allocation and reset at the next invocation. Literal payloads borrow from the
+  compiled module and are bounded in aggregate by the source size. Frames and
+  operand values have separate limits. Allocator metadata, spare vector
+  capacity, compiler data, diagnostic rendering and host buffers are outside
+  the allocation budget. Output may be partially written before an error.
+- CLI errors are written to stderr with the source path, one-based line and
+  Unicode scalar column where available. Traps and output errors during
+  execution include guest frames from innermost to outermost. Exit codes are
+  0 for success, 1 for source rejection, 2 for usage or I/O, 3 for guest traps
+  and 4 for internal failures.
+
 ## Required examples and tests
 
 Run the add/while example from initial-language.md and compare exact stdout (Blackwall newline 3 newline). Add recursion, nested shadowing, forward calls, string escapes/concatenation, left-to-right call evaluation using output, and short-circuit tests. Compile rejection fixtures cover syntax, invalid UTF-8, unknown names, duplicate functions, type mismatches, immutable assignments, invalid main, range errors and missing returns. Runtime rejection fixtures cover divide by zero, all signed overflow edge cases, infinite loops, call-depth exhaustion and host output failure. Verify invalid bytecode rejection independently. Check error category, source span, guest frames and CLI exit code. Test repeated independent VM invocations and failure cleanup.
 
 ## Validation commands
 
-Once the Cargo project and CI exist, run cargo fmt --all -- --check; cargo clippy --all-targets -- -D warnings; cargo test; cargo test --release; and a release-mode example invocation through bwc. Record exact commands and results. Configure a bounded CI matrix for Windows, Linux and macOS; no new publishing, release, schedule or deployment workflows. Prefer a single coherent implementation PR with focused commits. Run tests in the environment available and distinguish local results from hosted CI; do not claim all platforms pass before evidence.
+Run the [local checks](../../CONTRIBUTING.md#local-checks) and distinguish local results from hosted CI results.
 
 ## Exit gate
 

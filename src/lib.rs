@@ -1,0 +1,121 @@
+#![forbid(unsafe_code)]
+
+mod bytecode;
+mod hir;
+mod syntax;
+mod vm;
+
+use std::{fmt, io::Write};
+pub use vm::{Frame, Limits, Runtime, State};
+
+pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Span {
+    fn through(self, end: Self) -> Self {
+        Self {
+            start: self.start,
+            end: end.end,
+        }
+    }
+
+    pub fn line_column(self, source: &str) -> (usize, usize) {
+        let prefix = source.get(..self.start).unwrap_or(source);
+        let (line, column) = prefix
+            .rsplit_once('\n')
+            .map_or((1, prefix), |(head, tail)| {
+                (2 + head.bytes().filter(|&byte| byte == b'\n').count(), tail)
+            });
+        (line, 1 + column.chars().count())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Input,
+    Syntax,
+    Semantic,
+    Trap,
+    Host,
+    Internal,
+}
+
+impl Category {
+    pub fn exit_code(self) -> u8 {
+        match self {
+            Self::Syntax | Self::Semantic => 1,
+            Self::Input | Self::Host => 2,
+            Self::Trap => 3,
+            Self::Internal => 4,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Error {
+    pub category: Category,
+    pub span: Span,
+    pub message: String,
+    pub related: Option<Span>,
+    pub frames: Vec<Frame>,
+}
+
+impl Error {
+    fn new(category: Category, span: Span, message: impl Into<String>) -> Self {
+        Self {
+            category,
+            span,
+            message: message.into(),
+            related: None,
+            frames: Vec::new(),
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}: {}", self.category, self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// An internally verified program. Its representation is private.
+pub struct Program(bytecode::Module);
+
+pub fn compile(bytes: &[u8]) -> Result<Program, Error> {
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(Error::new(
+            Category::Input,
+            Span::default(),
+            "source exceeds 1 MiB",
+        ));
+    }
+    let source = std::str::from_utf8(bytes).map_err(|error| {
+        let start = error.valid_up_to();
+        Error::new(
+            Category::Input,
+            Span {
+                start,
+                end: start + error.error_len().unwrap_or(bytes.len() - start),
+            },
+            "source is not valid UTF-8",
+        )
+    })?;
+    let ast = syntax::parse(source)?;
+    let hir = hir::check(&ast)?;
+    let module = bytecode::lower(hir);
+    bytecode::verify(&module)?;
+    Ok(Program(module))
+}
+
+impl Program {
+    pub fn run(&self, output: &mut impl Write) -> Result<(), Error> {
+        Runtime::new(self, Limits::default()).invoke(output)
+    }
+}

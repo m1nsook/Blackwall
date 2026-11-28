@@ -6,6 +6,23 @@ Blackwall is in the research and foundations phase. Contributions should respect
 
 Use issues for research, proposals and defects. Start a coherent milestone batch on a focused branch from main (unless an active integration branch is documented) and submit a pull request. Read AGENTS.md and PLANS.md, group related work, and update the living plan with verification and blockers. Document significant architectural decisions, alternatives, evidence and unresolved questions. Include applicable tests and report what was actually verified. Keep experimental work separate from accepted implementation. The project owner delegates routine technical decisions and merging of sufficiently verified changes.
 
+## Local checks
+
+From the repository root, use the toolchain pinned in the project:
+
+```sh
+rustup show
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked --release
+cargo run --locked --release --bin bwc -- run examples/hello.bw
+```
+
+The Rust workflow runs these checks on Linux, macOS and Windows. The tests cover
+the example's exact output, diagnostic and exit categories, runtime limits and
+malformed internal bytecode.
+
 ## Licensing
 
 Unless explicitly agreed otherwise, contributions intentionally submitted for inclusion in Blackwall are licensed under both the MIT License and Apache License 2.0, permitting recipients to choose either. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). By submitting a contribution under these terms, you confirm that you have the right to do so. Preserve applicable third-party notices and identify externally sourced material. Do not submit incompatible or unlicensed third-party code.

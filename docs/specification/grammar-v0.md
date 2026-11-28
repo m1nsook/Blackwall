@@ -2,7 +2,7 @@
 
 Status: accepted initial implementation contract, subject to conformance validation.
 
-This document refines the syntax of the initial language slice; it is not the eventual full language grammar. No parser exists yet.
+This document refines the syntax of the initial language slice; it is not the eventual full language grammar. See the [conformance tests](../../tests/conformance.rs) for the implemented lexer and parser.
 
 ## Lexical rules
 

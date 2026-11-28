@@ -1,0 +1,598 @@
+use crate::{Category, Error, Span};
+
+const MAX_TOKENS: usize = 100_000;
+const MAX_DEPTH: usize = 128;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Type {
+    Int,
+    Bool,
+    String,
+    Unit,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    Not,
+    Neg,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Kind {
+    Fn,
+    Let,
+    Var,
+    If,
+    Else,
+    While,
+    Return,
+    True,
+    False,
+    Name,
+    Integer,
+    String,
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    Colon,
+    Comma,
+    Arrow,
+    Assign,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    Bang,
+    Sep,
+    Nl,
+    Eof,
+}
+
+struct Token<'a> {
+    kind: Kind,
+    text: &'a str,
+    span: Span,
+}
+
+fn error(span: Span, message: impl Into<String>) -> Error {
+    Error::new(Category::Syntax, span, message)
+}
+
+fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
+    let bytes = source.as_bytes();
+    let mut tokens = Vec::new();
+    let mut cursor = 0;
+    let mut parens = 0usize;
+    while let Some(&byte) = bytes.get(cursor) {
+        let start = cursor;
+        cursor += 1;
+        let kind = match byte {
+            b' ' | b'\t' => continue,
+            b'\r' | b'\n' => {
+                if byte == b'\r' {
+                    if bytes.get(cursor) != Some(&b'\n') {
+                        return Err(error(
+                            Span { start, end: cursor },
+                            "isolated carriage return",
+                        ));
+                    }
+                    cursor += 1;
+                }
+                if parens > 0 {
+                    continue;
+                }
+                Kind::Nl
+            }
+            b'/' if bytes.get(cursor) == Some(&b'/') => {
+                while bytes
+                    .get(cursor)
+                    .is_some_and(|b| !matches!(b, b'\n' | b'\r'))
+                {
+                    cursor += 1;
+                }
+                continue;
+            }
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                while bytes
+                    .get(cursor)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
+                    cursor += 1;
+                }
+                match &source[start..cursor] {
+                    "fn" => Kind::Fn,
+                    "let" => Kind::Let,
+                    "var" => Kind::Var,
+                    "if" => Kind::If,
+                    "else" => Kind::Else,
+                    "while" => Kind::While,
+                    "return" => Kind::Return,
+                    "true" => Kind::True,
+                    "false" => Kind::False,
+                    _ => Kind::Name,
+                }
+            }
+            b'0'..=b'9' => {
+                while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
+                    cursor += 1;
+                }
+                Kind::Integer
+            }
+            b'"' => {
+                loop {
+                    match bytes.get(cursor) {
+                        Some(b'"') => {
+                            cursor += 1;
+                            break;
+                        }
+                        Some(b'\\') => {
+                            if !matches!(
+                                bytes.get(cursor + 1),
+                                Some(b'\\' | b'"' | b'n' | b'r' | b't')
+                            ) {
+                                return Err(error(
+                                    Span {
+                                        start: cursor,
+                                        end: cursor + 1,
+                                    },
+                                    "unsupported string escape",
+                                ));
+                            }
+                            cursor += 2;
+                        }
+                        None | Some(b'\n' | b'\r') => {
+                            return Err(error(Span { start, end: cursor }, "unterminated string"));
+                        }
+                        Some(_) => cursor += 1,
+                    }
+                }
+                Kind::String
+            }
+            b'(' => {
+                parens += 1;
+                if parens > MAX_DEPTH {
+                    return Err(error(
+                        Span { start, end: cursor },
+                        "syntax nesting limit exceeded",
+                    ));
+                }
+                Kind::LParen
+            }
+            b')' => {
+                parens = parens.saturating_sub(1);
+                Kind::RParen
+            }
+            b'{' => Kind::LBrace,
+            b'}' => Kind::RBrace,
+            b':' => Kind::Colon,
+            b',' => Kind::Comma,
+            b';' => Kind::Sep,
+            b'+' => Kind::Plus,
+            b'*' => Kind::Star,
+            b'/' => Kind::Slash,
+            b'-' | b'=' | b'!' | b'<' | b'>' | b'&' | b'|' => {
+                let (next, pair, single) = match byte {
+                    b'-' => (b'>', Kind::Arrow, Some(Kind::Minus)),
+                    b'=' => (b'=', Kind::Eq, Some(Kind::Assign)),
+                    b'!' => (b'=', Kind::Ne, Some(Kind::Bang)),
+                    b'<' => (b'=', Kind::Le, Some(Kind::Lt)),
+                    b'>' => (b'=', Kind::Ge, Some(Kind::Gt)),
+                    b'&' => (b'&', Kind::And, None),
+                    _ => (b'|', Kind::Or, None),
+                };
+                if bytes.get(cursor) == Some(&next) {
+                    cursor += 1;
+                    pair
+                } else {
+                    single.ok_or_else(|| {
+                        error(
+                            Span { start, end: cursor },
+                            "expected doubled logical operator",
+                        )
+                    })?
+                }
+            }
+            _ => {
+                let end = start + source[start..].chars().next().unwrap().len_utf8();
+                return Err(error(Span { start, end }, "unexpected character"));
+            }
+        };
+        let span = Span { start, end: cursor };
+        if tokens.len() == MAX_TOKENS {
+            return Err(error(span, "token limit exceeded"));
+        }
+        tokens.push(Token {
+            kind,
+            text: &source[start..cursor],
+            span,
+        });
+    }
+    tokens.push(Token {
+        kind: Kind::Eof,
+        text: "",
+        span: Span {
+            start: cursor,
+            end: cursor,
+        },
+    });
+    Ok(tokens)
+}
+
+pub(crate) type Name<'a> = (&'a str, Span);
+pub(crate) type Block<'a> = Vec<Stmt<'a>>;
+
+pub(crate) struct Function<'a> {
+    pub name: Name<'a>,
+    pub params: Vec<(Name<'a>, Type)>,
+    pub result: Type,
+    pub body: Block<'a>,
+    pub end: Span,
+}
+
+pub(crate) struct Stmt<'a> {
+    pub kind: Statement<'a>,
+    pub span: Span,
+}
+
+pub(crate) enum Statement<'a> {
+    Bind(Name<'a>, bool, Option<Type>, Expr<'a>),
+    Assign(Name<'a>, Expr<'a>),
+    Return(Option<Expr<'a>>),
+    Call(Expr<'a>),
+    If(Expr<'a>, Block<'a>, Block<'a>),
+    While(Expr<'a>, Block<'a>),
+    Block(Block<'a>),
+}
+
+pub(crate) struct Expr<'a> {
+    pub kind: Expression<'a>,
+    pub span: Span,
+    height: usize,
+}
+
+pub(crate) enum Expression<'a> {
+    Int(&'a str),
+    Bool(bool),
+    String(String),
+    Local(Name<'a>),
+    Call(Name<'a>, Vec<Expr<'a>>),
+    Group(Box<Expr<'a>>),
+    Unary(Op, Box<Expr<'a>>),
+    Binary(Op, Box<Expr<'a>>, Box<Expr<'a>>),
+}
+
+pub(crate) fn parse(source: &str) -> Result<Vec<Function<'_>>, Error> {
+    let mut parser = Parser {
+        tokens: lex(source)?,
+        cursor: 0,
+    };
+    let mut functions = Vec::new();
+    parser.separators();
+    while !parser.at(Kind::Eof) {
+        functions.push(parser.function()?);
+        parser.separators();
+    }
+    Ok(functions)
+}
+
+struct Parser<'a> {
+    tokens: Vec<Token<'a>>,
+    cursor: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn current(&self) -> &Token<'a> {
+        &self.tokens[self.cursor]
+    }
+    fn at(&self, kind: Kind) -> bool {
+        self.current().kind == kind
+    }
+    fn take(&mut self, kind: Kind) -> bool {
+        if !self.at(kind) {
+            return false;
+        }
+        self.cursor += 1;
+        true
+    }
+    fn expect(&mut self, kind: Kind, label: &str) -> Result<&Token<'a>, Error> {
+        if !self.take(kind) {
+            return Err(error(self.current().span, format!("expected {label}")));
+        }
+        Ok(&self.tokens[self.cursor - 1])
+    }
+    fn name(&mut self) -> Result<Name<'a>, Error> {
+        let token = self.expect(Kind::Name, "an identifier")?;
+        Ok((token.text, token.span))
+    }
+    fn ty(&mut self) -> Result<Type, Error> {
+        let token = self.expect(Kind::Name, "a type name")?;
+        match token.text {
+            "Int" => Ok(Type::Int),
+            "Bool" => Ok(Type::Bool),
+            "String" => Ok(Type::String),
+            "Unit" => Ok(Type::Unit),
+            _ => Err(error(token.span, "expected Int, Bool, String or Unit")),
+        }
+    }
+    fn newlines(&mut self) {
+        while self.take(Kind::Nl) {}
+    }
+    fn separators(&mut self) {
+        while self.take(Kind::Nl) || self.take(Kind::Sep) {}
+    }
+    fn depth(&self, depth: usize) -> Result<(), Error> {
+        if depth > MAX_DEPTH {
+            return Err(error(self.current().span, "syntax nesting limit exceeded"));
+        }
+        Ok(())
+    }
+    fn function(&mut self) -> Result<Function<'a>, Error> {
+        self.expect(Kind::Fn, "'fn'")?;
+        let name = self.name()?;
+        self.expect(Kind::LParen, "'('")?;
+        let mut params = Vec::new();
+        if !self.at(Kind::RParen) {
+            loop {
+                let name = self.name()?;
+                self.expect(Kind::Colon, "':'")?;
+                params.push((name, self.ty()?));
+                if !self.take(Kind::Comma) {
+                    break;
+                }
+            }
+        }
+        self.expect(Kind::RParen, "')'")?;
+        let result = if self.take(Kind::Arrow) {
+            self.ty()?
+        } else {
+            Type::Unit
+        };
+        self.newlines();
+        let body = self.block(1)?;
+        let end = self.tokens[self.cursor - 1].span;
+        Ok(Function {
+            name,
+            params,
+            result,
+            body,
+            end,
+        })
+    }
+    fn block(&mut self, depth: usize) -> Result<Block<'a>, Error> {
+        self.depth(depth)?;
+        self.expect(Kind::LBrace, "'{'")?;
+        self.separators();
+        let mut body = Vec::new();
+        while !self.take(Kind::RBrace) {
+            body.push(self.statement(depth)?);
+            self.separators();
+        }
+        Ok(body)
+    }
+    fn statement(&mut self, depth: usize) -> Result<Stmt<'a>, Error> {
+        self.depth(depth)?;
+        let span = self.current().span;
+        let kind = match self.current().kind {
+            Kind::If => {
+                self.cursor += 1;
+                let condition = self.expr(1, depth)?;
+                self.newlines();
+                let yes = self.block(depth + 1)?;
+                self.newlines();
+                let no = if self.take(Kind::Else) {
+                    self.newlines();
+                    if self.at(Kind::If) {
+                        vec![self.statement(depth + 1)?]
+                    } else {
+                        self.block(depth + 1)?
+                    }
+                } else {
+                    Vec::new()
+                };
+                return Ok(Stmt {
+                    span,
+                    kind: Statement::If(condition, yes, no),
+                });
+            }
+            Kind::While => {
+                self.cursor += 1;
+                let condition = self.expr(1, depth)?;
+                self.newlines();
+                return Ok(Stmt {
+                    span,
+                    kind: Statement::While(condition, self.block(depth + 1)?),
+                });
+            }
+            Kind::LBrace => {
+                return Ok(Stmt {
+                    span,
+                    kind: Statement::Block(self.block(depth + 1)?),
+                });
+            }
+            Kind::Let | Kind::Var => {
+                let mutable = self.at(Kind::Var);
+                self.cursor += 1;
+                let name = self.name()?;
+                let ty = if self.take(Kind::Colon) {
+                    Some(self.ty()?)
+                } else {
+                    None
+                };
+                self.expect(Kind::Assign, "'='")?;
+                Statement::Bind(name, mutable, ty, self.expr(1, depth)?)
+            }
+            Kind::Return => {
+                self.cursor += 1;
+                let value = match self.current().kind {
+                    Kind::Sep | Kind::Nl | Kind::RBrace => None,
+                    _ => Some(self.expr(1, depth)?),
+                };
+                Statement::Return(value)
+            }
+            Kind::Name => {
+                let name = self.name()?;
+                if self.take(Kind::Assign) {
+                    Statement::Assign(name, self.expr(1, depth)?)
+                } else {
+                    Statement::Call(self.call(name, depth)?)
+                }
+            }
+            _ => return Err(error(span, "expected a statement or '}'")),
+        };
+        if !self.take(Kind::Sep) && !self.take(Kind::Nl) && !self.at(Kind::RBrace) {
+            return Err(error(self.current().span, "expected a newline, ';' or '}'"));
+        }
+        Ok(Stmt { span, kind })
+    }
+    fn call(&mut self, name: Name<'a>, depth: usize) -> Result<Expr<'a>, Error> {
+        self.expect(Kind::LParen, "'(' or '='")?;
+        let mut args = Vec::new();
+        if !self.at(Kind::RParen) {
+            loop {
+                args.push(self.expr(1, depth + 1)?);
+                if !self.take(Kind::Comma) {
+                    break;
+                }
+            }
+        }
+        let end = self.expect(Kind::RParen, "')'")?.span;
+        let height = 1 + args.iter().map(|arg| arg.height).max().unwrap_or(0);
+        self.depth(depth + height - 1)?;
+        Ok(Expr {
+            kind: Expression::Call(name, args),
+            span: name.1.through(end),
+            height,
+        })
+    }
+    fn expr(&mut self, min: u8, depth: usize) -> Result<Expr<'a>, Error> {
+        self.depth(depth)?;
+        let token = self.current();
+        let span = token.span;
+        let kind = token.kind;
+        let value = token.text;
+        if !matches!(
+            kind,
+            Kind::Integer
+                | Kind::True
+                | Kind::False
+                | Kind::String
+                | Kind::Name
+                | Kind::LParen
+                | Kind::Minus
+                | Kind::Bang
+        ) {
+            return Err(error(span, "expected an expression"));
+        }
+        self.cursor += 1;
+        let mut left = match kind {
+            Kind::Name if self.at(Kind::LParen) => self.call((value, span), depth)?,
+            Kind::LParen => {
+                let inner = self.expr(1, depth + 1)?;
+                let end = self.expect(Kind::RParen, "')'")?.span;
+                Expr {
+                    height: inner.height + 1,
+                    kind: Expression::Group(Box::new(inner)),
+                    span: span.through(end),
+                }
+            }
+            Kind::Minus | Kind::Bang => {
+                let inner = self.expr(7, depth + 1)?;
+                let op = if kind == Kind::Minus {
+                    Op::Neg
+                } else {
+                    Op::Not
+                };
+                Expr {
+                    height: inner.height + 1,
+                    span: span.through(inner.span),
+                    kind: Expression::Unary(op, Box::new(inner)),
+                }
+            }
+            _ => {
+                let kind = match kind {
+                    Kind::Integer => Expression::Int(value),
+                    Kind::True | Kind::False => Expression::Bool(kind == Kind::True),
+                    Kind::String => Expression::String(decode(value)),
+                    _ => Expression::Local((value, span)),
+                };
+                Expr {
+                    kind,
+                    span,
+                    height: 1,
+                }
+            }
+        };
+        while let Some((precedence, op)) = binary(self.current().kind) {
+            if precedence < min {
+                break;
+            }
+            self.cursor += 1;
+            let right = self.expr(precedence + 1, depth + 1)?;
+            let height = 1 + left.height.max(right.height);
+            self.depth(depth + height - 1)?;
+            left = Expr {
+                height,
+                span: left.span.through(right.span),
+                kind: Expression::Binary(op, Box::new(left), Box::new(right)),
+            };
+        }
+        Ok(left)
+    }
+}
+
+fn binary(kind: Kind) -> Option<(u8, Op)> {
+    Some(match kind {
+        Kind::Or => (1, Op::Or),
+        Kind::And => (2, Op::And),
+        Kind::Eq => (3, Op::Eq),
+        Kind::Ne => (3, Op::Ne),
+        Kind::Lt => (4, Op::Lt),
+        Kind::Le => (4, Op::Le),
+        Kind::Gt => (4, Op::Gt),
+        Kind::Ge => (4, Op::Ge),
+        Kind::Plus => (5, Op::Add),
+        Kind::Minus => (5, Op::Sub),
+        Kind::Star => (6, Op::Mul),
+        Kind::Slash => (6, Op::Div),
+        _ => return None,
+    })
+}
+
+fn decode(text: &str) -> String {
+    let mut result = String::new();
+    let mut chars = text[1..text.len() - 1].chars();
+    while let Some(ch) = chars.next() {
+        result.push(if ch == '\\' {
+            match chars.next().expect("lexer checks escapes") {
+                'n' => '\n',
+                'r' => '\r',
+                't' => '\t',
+                escaped => escaped,
+            }
+        } else {
+            ch
+        });
+    }
+    result
+}

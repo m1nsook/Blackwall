@@ -1,6 +1,6 @@
 # Initial language slice
 
-Status: Draft implementation specification; not executable yet
+Status: M0 language specification
 Date: 28 November 2026
 
 ## Design
@@ -55,4 +55,4 @@ Expected output: Blackwall, then 3, each on its own line. The minimal print is a
 | 1 / 0 | defined division-by-zero trap |
 | false && (1 / 0 == 0) | false, right operand not evaluated |
 
-The lexical grammar and initial VM contract are specified separately; exact diagnostic codes and public instruction encoding are not yet specified. These are planned conformance cases, not passing tests.
+The lexical grammar and initial VM contract are specified separately; exact diagnostic codes and public instruction encoding are not yet specified. See the [conformance tests](../../tests/conformance.rs) and [validation status](../../PLANS.md).
