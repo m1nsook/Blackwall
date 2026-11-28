@@ -10,7 +10,7 @@ Development began 28 November 2026. The required direction is an operational lan
 - Compare existing language and embedding architectures.
 - Define a minimal executable language slice and its observable semantics.
 - Specify experiments with acceptance criteria before choosing technologies.
-- Select licensing terms before accepting external contributions or reusing code.
+- Licensing selected: MIT OR Apache-2.0. Review external contributions and third-party code for license compatibility.
 
 Exit: Documented design goals consistent with the owner's requirements and a ranked research backlog. Technical decisions proceed under delegated authority; escalate changes to product scope or major usability trade-offs.
 
