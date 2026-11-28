@@ -34,6 +34,8 @@ Record source versions, exact references, limitations and applicability in each 
 | BW-R011 | Independent reference host | Unrelated native application running the same core language |
 | BW-R012 | Distribution | Clean machine execution and cross-platform toolchain evaluation |
 
+The initial execution selection and shared comparison protocol are documented in [execution model research](execution-model.md). No benchmark has yet been performed.
+
 ## Method
 
 Start with comparable workloads and define thresholds before running benchmarks. Record source revision, platform, toolchain, command, test data, results and limitations. Use negative tests, conformance tests and fuzzing when applicable. Compare implementation complexity and maintenance burden as well as performance.
