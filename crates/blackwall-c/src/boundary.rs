@@ -109,6 +109,11 @@ pub(crate) fn guard(action: impl FnOnce() -> Result) -> Status {
         }
     };
     diagnostic.truncate(diagnostic.floor_char_boundary(MAX_DIAGNOSTIC_BYTES));
+    if diagnostic.capacity() > MAX_DIAGNOSTIC_BYTES {
+        // Copy the bounded prefix so the thread-local slot never retains the
+        // allocation capacity of an arbitrarily long diagnostic.
+        diagnostic = String::from(diagnostic.as_str());
+    }
     let _ = DIAGNOSTIC.try_with(|slot| *slot.borrow_mut() = diagnostic);
     status
 }

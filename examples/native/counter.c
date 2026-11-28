@@ -6,16 +6,18 @@
 #include <string.h>
 #include <time.h>
 
-#define CHECK(condition) do {                                                \
-    if (!(condition)) {                                                      \
-        uint8_t diagnostic[4096];                                            \
-        size_t length = 0;                                                   \
-        (void)bw_diagnostic_copy(diagnostic, sizeof(diagnostic), &length);    \
-        fprintf(stderr, "counter.c:%d: %s\n%.*s\n",                         \
-                __LINE__, #condition, (int)length, (const char *)diagnostic); \
-        exit(EXIT_FAILURE);                                                  \
-    }                                                                        \
-} while (0)
+static void check(int condition, int line, const char *expression) {
+    if (!condition) {
+        uint8_t diagnostic[4096];
+        size_t length = 0;
+        (void)bw_diagnostic_copy(diagnostic, sizeof(diagnostic), &length);
+        fprintf(stderr, "counter.c:%d: %s\n%.*s\n", line, expression,
+                (int)length, (const char *)diagnostic);
+        exit(EXIT_FAILURE);
+    }
+}
+
+#define CHECK(condition) check((condition), __LINE__, #condition)
 
 static const char source[] =
     "pub extern type Counter\n"
