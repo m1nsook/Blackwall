@@ -228,3 +228,33 @@ fn version(table: &dyn TableLike) -> Result<&str, String> {
     }
     Ok(raw)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dependency_path_limits_apply_before_and_after_normalization() {
+        let four = "a".repeat(255);
+        let bytes = format!("{four}/{four}/{four}/{}/a", &four[..254]);
+        assert_eq!(bytes.len(), MAX_PATH_BYTES);
+        assert_eq!(normalize(".", &bytes).unwrap(), bytes);
+        assert!(normalize(".", &format!("{bytes}a")).is_err());
+        assert!(
+            normalize(&bytes, "nested")
+                .unwrap_err()
+                .contains("normalized")
+        );
+
+        let components = vec!["a"; MAX_PATH_COMPONENTS].join("/");
+        assert_eq!(normalize(".", &components).unwrap(), components);
+        assert!(normalize(".", &format!("{components}/a")).is_err());
+        assert!(
+            normalize(&components, "nested")
+                .unwrap_err()
+                .contains("normalized")
+        );
+        assert_eq!(normalize("packages/a", "../b/./c").unwrap(), "packages/b/c");
+        assert!(normalize("packages/a", "../../../packages/a").is_err());
+    }
+}

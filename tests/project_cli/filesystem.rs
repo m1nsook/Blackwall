@@ -204,3 +204,48 @@ fn windows_junctions_are_rejected() {
     fs::remove_dir(&link).unwrap();
     reject(result, 2, &["symlink or reparse point"]);
 }
+
+#[test]
+fn normalized_dependency_aliases_share_one_package_and_nominal_type() {
+    let tree = Tree::project();
+    tree.write(
+        "Blackwall.toml",
+        format!("{APP}[dependencies]\nfirst = {{ path = './packages/lib', version = '0.1.0' }}\nsecond = {{ path = 'packages/unused/../lib', version = '0.1.0' }}"),
+    );
+    tree.write("packages/lib/Blackwall.toml", LIB);
+    tree.write(
+        "packages/lib/src/lib.bw",
+        "pub struct Item { let n: Int }\npub fn get(item: Item) -> Int { return item.n }",
+    );
+    tree.write(
+        "src/main.bw",
+        "import dep::first\nimport dep::second\nfn main() { print(second::get(new first::Item(n: 8))) }",
+    );
+    silent(tree.command("lock"));
+    let lock = String::from_utf8(tree.lock()).unwrap();
+    assert_eq!(lock.matches("[[package]]").count(), 2);
+    assert_eq!(lock.matches("path = \"packages/lib\"").count(), 3);
+    assert_eq!(lock.matches("package = \"packages/lib\"").count(), 1);
+    let result = tree.command("run");
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"8\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn socket_at_a_source_path_is_rejected_before_opening() {
+    use std::os::unix::net::UnixListener;
+
+    let root = Path::new("/tmp").join(format!("bwc-socket-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let tree = Tree(root);
+    tree.write("Blackwall.toml", APP);
+    fs::create_dir(tree.0.join("src")).unwrap();
+    let socket = UnixListener::bind(tree.0.join("src/main.bw")).unwrap();
+    reject(
+        tree.command("lock"),
+        2,
+        &["src/main.bw", "expected a regular file"],
+    );
+    drop(socket);
+}

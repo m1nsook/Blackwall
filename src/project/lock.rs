@@ -66,6 +66,7 @@ pub(super) fn canonical(
                 digest(&file.bytes),
             )
             .expect("writing to a String cannot fail");
+            ensure_size(out.len())?;
         }
     }
     for (key, file) in ordered {

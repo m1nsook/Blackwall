@@ -204,10 +204,27 @@ The implementation commit `330c360` passed all three named jobs in
 [Rust run 46168257971](https://github.com/m1nsook/Blackwall/actions/runs/46168257971)
 and the validation job in
 [Wiki run 46168257887](https://github.com/m1nsook/Blackwall/actions/runs/46168257887).
-Linux exercised symbolic links locally. The Windows suite exercises
-junctions and reports a skip for symbolic link creation if the runner lacks
-the required privilege. Independently reviewing the exact head remains an
-acceptance gate.
+The evidence follow-up `e084702` passed all three platforms in
+[Rust run 46168569602](https://github.com/m1nsook/Blackwall/actions/runs/46168569602)
+and [Wiki run 46168569693](https://github.com/m1nsook/Blackwall/actions/runs/46168569693).
+Linux exercised symbolic links locally. Windows exercised both junction
+rejection and symbolic link rejection. The Windows job reported that its
+symbolic link cases ran. [Windows conformance job](https://github.com/m1nsook/Blackwall/actions/runs/46168569602/job/141051561977)
+
+The M1 exploratory collector probe also passed when invoked separately with
+`cargo test --locked --release --lib vm::heap::tests::collector_probe -- --ignored --exact --nocapture`.
+An offline `cargo install --locked --offline --path . --root DIR` from the
+clean export produced a standalone executable that checked the M2 example
+and reproduced its output with an empty environment.
+
+The final coverage patch added filesystem tests for canonical alias
+unification and socket rejection, exact dependency path limit tests, and
+per-entry checks of the generated lock size. On Linux, formatting and
+Clippy passed, debug and release each passed 84 tests with the one
+exploratory probe ignored, and the M2 example again checked and printed
+`Bolts: 10`. See the draft PR for the exact-head hosted runs.
+
+Independent review of the final head remains an acceptance gate.
 
 ### Dependency review and limits
 
