@@ -2,7 +2,7 @@
 
 Status: Initial register. No technical choice below is accepted yet.
 
-Record each significant choice in an ADR with context, requirements, alternatives, evidence, decision, consequences, validation and reconsideration conditions. Use status: Open, Proposed, Accepted, Rejected or Superseded. Acceptance requires project-owner approval; link experimental evidence and related issues.
+Record each significant choice in an ADR with context, requirements, alternatives, evidence, decision, consequences, validation and reconsideration conditions. Use status: Open, Proposed, Accepted, Rejected or Superseded. Technical decisions may be accepted under the owner's delegated authority once their rationale and sufficient supporting evidence are documented; link experimental evidence and related issues. The owner retains final authority over product direction, licensing and releases. Record unresolved validation requirements explicitly.
 
 | ID | Subject | Status |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Record each significant choice in an ADR with context, requirements, alternative
 
 ## Established project constraints
 
-The language is general-purpose and independent; the Cyberpunk SDK is developed separately. The .bw extension, bwc compiler name, open-source development intention and 2027 functional target are owner requirements, not technology selections.
+The language is general-purpose and independent; the Cyberpunk SDK is developed separately. The .bw extension, bwc compiler name, open-source development intention and 2027 functional target are owner requirements, not technology selections. Ease of use and intelligent, predictable defaults are explicit product requirements; the technical means of achieving them remain open.
 
 ## ADR template
 
