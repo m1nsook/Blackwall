@@ -30,7 +30,7 @@ This is a hypothesis to validate against existing languages, particularly Lua, L
 
 ## Non-goals for the first operational milestone
 
-A production-ready SDK, public package registry, optimizing JIT, complete debugger, self-hosting compiler and exhaustive standard library are not prerequisites. No commitment is made to a particular implementation language, execution backend, memory strategy or syntax beyond the established file extension.
+A production-ready SDK, public package registry, optimizing JIT, complete debugger, self-hosting compiler and exhaustive standard library are not prerequisites. Rust is selected as the primary implementation language (see ADR-0003). Execution backend, memory strategy and syntax beyond the established file extension remain open.
 
 ## Historical foundation
 
