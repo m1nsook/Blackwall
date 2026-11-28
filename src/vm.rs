@@ -214,7 +214,7 @@ struct Execution<'a> {
     roots: &'a embed::Roots,
     native_roots: embed::Roots,
     allocation_attempts: usize,
-    collection_failed: bool,
+    collection_failure: Option<Failure>,
 }
 
 impl<'vm> Execution<'vm> {
@@ -235,7 +235,7 @@ impl<'vm> Execution<'vm> {
             roots,
             native_roots: embed::Roots::new(),
             allocation_attempts: 0,
-            collection_failed: false,
+            collection_failure: None,
         }
     }
 
@@ -754,7 +754,10 @@ impl<'vm> Execution<'vm> {
                         .flat_map(|frame| frame.locals.iter().map(Option::as_ref)),
                 );
             if let Err(failure) = self.heap.collect(roots, &mut self.limits.gc_work) {
-                self.collection_failed = true;
+                self.collection_failure = Some(match failure {
+                    Failure::Trap(message) => Failure::Trap(message),
+                    _ => Failure::Internal,
+                });
                 return Err(failure);
             }
         }

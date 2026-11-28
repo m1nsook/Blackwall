@@ -350,6 +350,9 @@ fn handles_callback_failure_panics_and_interrupted_persistent_collection() {
         ..SessionLimits::default()
     };
     let mut session = Session::new(program, vec![binding], limits).unwrap();
+    let retained = session
+        .create_scalar(Scalar::String("owned before panic"))
+        .unwrap();
     for _ in 0..3 {
         let error = session.invoke_export(&run, &[], None).unwrap_err();
         assert_eq!(error.category, Category::Host);
@@ -368,6 +371,10 @@ fn handles_callback_failure_panics_and_interrupted_persistent_collection() {
         Category::Internal
     );
     assert_eq!(session.state(), State::Faulted);
+    assert_eq!(session.live_heap_bytes(), 0);
+    assert!(session.read_scalar(retained).is_err());
+    session.release(retained).unwrap();
+    assert!(session.release(retained).is_err());
     session.close().unwrap();
 
     let program = library("pub fn run() {}");
@@ -380,9 +387,11 @@ fn handles_callback_failure_panics_and_interrupted_persistent_collection() {
     session.release(two).unwrap();
     let error = session.create_scalar(Scalar::String("three")).unwrap_err();
     assert_eq!(error.category, Category::Trap);
-    assert_eq!(session.state(), State::Faulted);
-    assert_eq!(session.live_heap_bytes(), 0);
-    assert!(session.release(string).is_err());
+    assert_eq!(session.state(), State::Ready);
+    assert_eq!(session.read_scalar(string).unwrap(), Scalar::String("one"));
+    session.release(string).unwrap();
+    let retry = session.create_scalar(Scalar::String("retry")).unwrap();
+    assert_eq!(session.read_scalar(retry).unwrap(), Scalar::String("retry"));
     session.close().unwrap();
 }
 
@@ -533,4 +542,48 @@ fn persistent_heap_probe() {
         start.elapsed().as_secs_f64() * 1000.0,
         session.live_heap_bytes()
     );
+}
+
+#[test]
+fn generated_native_signature_and_callback_context_bounds() {
+    use blackwall::embed::{MAX_ARGUMENTS, MAX_CALLBACK_VALUES};
+
+    let source = |count| {
+        let names: Vec<_> = (0..count).map(|index| format!("arg{index}")).collect();
+        let params: Vec<_> = names.iter().map(|name| format!("{name}: Int")).collect();
+        let params = params.join(", ");
+        format!(
+            "extern fn native({params}) -> Int; pub fn run({params}) -> Int {{ return native({}) }}",
+            names.join(", ")
+        )
+    };
+    assert!(compile_library(source(MAX_ARGUMENTS + 1).as_bytes()).is_err());
+    let program = library(&source(MAX_ARGUMENTS));
+    let run = export(&program, "run").identity;
+    let binding = Binding {
+        signature: program.externs().next().unwrap(),
+        callback: Box::new(|context, args| {
+            assert_eq!(args.len(), MAX_ARGUMENTS);
+            for &arg in args {
+                assert_eq!(context.read_scalar(arg).unwrap(), Scalar::Int64(33));
+            }
+            for _ in args.len()..MAX_CALLBACK_VALUES {
+                context.create_scalar(Scalar::Unit).unwrap();
+            }
+            let error = context.create_scalar(Scalar::Unit).unwrap_err();
+            assert_eq!(error.category, Category::Trap);
+            Ok(args[args.len() - 1])
+        }),
+    };
+    let mut session = Session::new(program, vec![binding], SessionLimits::default()).unwrap();
+    let value = session.create_scalar(Scalar::Int64(33)).unwrap();
+    assert!(
+        session
+            .invoke_export(&run, &vec![value; MAX_ARGUMENTS + 1], None)
+            .is_err()
+    );
+    let result = session
+        .invoke_export(&run, &vec![value; MAX_ARGUMENTS], None)
+        .unwrap();
+    assert_eq!(session.read_scalar(result).unwrap(), Scalar::Int64(33));
 }

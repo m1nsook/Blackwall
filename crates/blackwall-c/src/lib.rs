@@ -544,3 +544,119 @@ abi!(bw_context_error(context: u64, bytes: *const u8, length: usize) {
 });
 
 mod values;
+
+#[cfg(test)]
+mod tests {
+    use std::{ffi::c_void, ptr};
+
+    use super::*;
+    use crate::{boundary::INVALID_HANDLE, values::*};
+
+    struct Host {
+        runtime: u64,
+        expired: u64,
+        result_token: u64,
+        calls: usize,
+    }
+
+    unsafe extern "C" fn reentrant_callback(
+        context: u64,
+        data: *mut c_void,
+        arguments: *const u64,
+        count: usize,
+        result: *mut u64,
+    ) -> Status {
+        if count != 1 {
+            return INTERNAL;
+        }
+        // SAFETY: The test registered a live exclusive Host through userdata.
+        // The callback receives one initialized argument and a writable result.
+        let (host, arg) = unsafe { (&mut *data.cast::<Host>(), arguments.read()) };
+        let mut state = 0;
+        let mut kind = 0;
+        let mut bits = 0;
+        let mut ty = 0;
+        // SAFETY: All outputs are writable local storage. The callback result
+        // storage and each local output are separate.
+        unsafe {
+            if bw_runtime_state(host.runtime, &mut state) != OK
+                || state != 2
+                || bw_runtime_close(host.runtime) != BUSY
+                || bw_value_type(host.expired, host.result_token, &mut ty) != INVALID_HANDLE
+                || bw_value_read_scalar(context, arg, &mut kind, &mut bits) != OK
+                || kind != 6
+                || bw_value_scalar(context, 6, bits + 1, result) != OK
+            {
+                return INTERNAL;
+            }
+            host.expired = context;
+            host.result_token = result.read();
+        }
+        host.calls += 1;
+        OK
+    }
+
+    #[test]
+    fn scoped_pointer_survives_reentry_and_expires_under_strict_provenance() {
+        let source = b"extern fn native(input: Int) -> Int; pub fn invoke(input: Int) -> Int { return native(input) }";
+        let mut program = 0;
+        let mut native = 0;
+        let mut export = 0;
+        let mut arity = 0;
+        let mut ty = 0;
+        let mut host = Host {
+            runtime: 0,
+            expired: 1 << 61,
+            result_token: 0,
+            calls: 0,
+        };
+        let mut runtime = 0;
+        let mut argument = 0;
+        let mut result = 0;
+        let mut tag = 0;
+        let mut bits = 0;
+        // SAFETY: Inputs and outputs are live, initialized for reads, aligned
+        // and disjoint. The callback uses only its supplied context and the
+        // stack-owned Host, which remains live for both invocation and close.
+        unsafe {
+            assert_eq!(
+                bw_compile(2, source.as_ptr(), source.len(), &mut program),
+                OK
+            );
+            assert_eq!(bw_function_at(program, 1, 0, &mut native), OK);
+            assert_eq!(bw_function_at(program, 2, 0, &mut export), OK);
+            assert_eq!(
+                bw_function_signature(program, native, &mut arity, &mut ty),
+                OK
+            );
+            let binding = NativeBinding {
+                declaration: native,
+                parameters: &ty,
+                arity,
+                result: ty,
+                callback: Some(reentrant_callback),
+                user_data: ptr::from_mut(&mut host).cast(),
+            };
+            assert_eq!(
+                bw_runtime_create(program, &binding, 1, None, ptr::null_mut(), &mut runtime),
+                OK
+            );
+            // Use the registered userdata pointer for mutating the host while
+            // it is registered. This retains its provenance under Stacked Borrows.
+            (*binding.user_data.cast::<Host>()).runtime = runtime;
+            assert_eq!(bw_program_release(program), OK);
+            assert_eq!(bw_value_scalar(runtime, 6, 41, &mut argument), OK);
+            for _ in 0..2 {
+                assert_eq!(bw_invoke(runtime, export, &argument, 1, &mut result), OK);
+                assert_eq!(
+                    bw_value_read_scalar(runtime, result, &mut tag, &mut bits),
+                    OK
+                );
+                assert_eq!((tag, bits), (6, 42));
+                assert_eq!(bw_value_release(runtime, result), OK);
+            }
+            assert_eq!(bw_runtime_close(runtime), OK);
+        }
+        assert_eq!(host.calls, 2);
+    }
+}

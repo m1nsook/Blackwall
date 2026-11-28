@@ -440,7 +440,15 @@ impl Session {
 
     fn clear(&mut self, state: State) {
         self.state = state;
-        self.roots.clear();
+        if state == State::Faulted {
+            // Keep only outstanding token identities so owners can release
+            // them exactly once. No guest references remain in the table.
+            for entry in self.roots.values_mut() {
+                *entry = (Type::Unit, Atom::Unit.into());
+            }
+        } else {
+            self.roots.clear();
+        }
         self.host.resources.clear();
         self.heap = Heap::default();
     }
@@ -473,8 +481,7 @@ impl Session {
         let result = execution.scalar(scalar);
         self.allocation_attempts = execution.allocation_attempts;
         self.last_gc_work = self.limits.vm.gc_work - execution.limits.gc_work;
-        let corrupt = execution.collection_failed;
-        if corrupt || matches!(&result, Err(error) if error.category == Category::Internal) {
+        if matches!(&result, Err(error) if error.category == Category::Internal) {
             self.clear(State::Faulted);
         }
         self.roots.insert(token, result?);
@@ -522,7 +529,9 @@ impl Session {
     }
 
     pub fn release(&mut self, value: ValueToken) -> Result<(), Error> {
-        self.ready()?;
+        if !matches!(self.state, State::Ready | State::Faulted) {
+            return Err(input("runtime cannot release in its current state"));
+        }
         self.roots
             .remove(&value)
             .map(|_| ())
@@ -669,7 +678,6 @@ impl Session {
         let result = catch_unwind(AssertUnwindSafe(|| execution.run(id, &mut self.host)));
         self.allocation_attempts = execution.allocation_attempts;
         self.last_gc_work = self.limits.vm.gc_work - execution.limits.gc_work;
-        let corrupt = execution.collection_failed;
         let result = result.unwrap_or_else(|panic| {
             // Dropping a custom Rust panic payload is itself allowed to panic.
             // Contain it before returning from the host boundary.
@@ -682,7 +690,7 @@ impl Session {
                 .map_or(Span::default(), |frame| frame.span);
             Err(execution.error(span, Failure::Panic))
         });
-        if corrupt || matches!(&result, Err(error) if error.category == Category::Internal) {
+        if matches!(&result, Err(error) if error.category == Category::Internal) {
             self.clear(State::Faulted);
         } else {
             self.state = State::Ready;
@@ -919,7 +927,7 @@ impl CallbackContext<'_, '_> {
         ty: TypeId,
         cookie: u64,
     ) -> Result<(ResourceToken, ValueToken), Error> {
-        if self.execution.collection_failed {
+        if self.execution.collection_failure.is_some() {
             return Err(limit("runtime collection failed"));
         }
         let token = reserve_value(&self.execution.native_roots, MAX_CALLBACK_VALUES)?;
@@ -959,7 +967,7 @@ impl Execution<'_> {
                 return Err(input("nonfinite floating-point value"));
             }
             Scalar::String(text) => {
-                if self.collection_failed {
+                if self.collection_failure.is_some() {
                     return Err(limit("runtime collection failed"));
                 }
                 if text.len() > MAX_COPY_BYTES {
@@ -1005,10 +1013,8 @@ impl Execution<'_> {
             resource_limit: host.resource_limit,
         };
         let result = callback(&mut context, &arguments);
-        if self.collection_failed {
-            return Err(Failure::Trap(
-                "garbage collection work budget exhausted during native call",
-            ));
+        if let Some(failure) = self.collection_failure.take() {
+            return Err(failure);
         }
         let result = result.map_err(|mut message| {
             message.truncate(message.floor_char_boundary(MAX_DIAGNOSTIC_BYTES));

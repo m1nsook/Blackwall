@@ -18,7 +18,8 @@ EXPECTED = {
 
 
 def command(args, **kwargs):
-    print("+", shlex.join(map(str, args)), flush=True)
+    display = args if isinstance(args, str) else shlex.join(map(str, args))
+    print("+", display, flush=True)
     return subprocess.run(args, check=True, **kwargs)
 
 
@@ -43,8 +44,10 @@ def msvc_environment():
     if not root:
         raise RuntimeError("Visual Studio x64 C++ build tools are required")
     activate = Path(root) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+    # cmd parses its own quotes and does not use the CRT's backslash
+    # escaping. With /s the outer quotes are stripped before it runs CALL.
     variables = command(
-        ["cmd.exe", "/d", "/c", f'call "{activate}" >nul && set'],
+        f'cmd.exe /d /s /c "call "{activate}" >nul && set"',
         capture_output=True,
         text=True,
         errors="replace",

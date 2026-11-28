@@ -299,9 +299,13 @@ and the [boundary source](crates/blackwall-c/src/boundary.rs).
 
 Foreign unwind or longjmp, forged nonnull pointers, abrupt termination,
 allocator aborts and library unload with active handles are outside the
-recoverable contract. If collection fails, the persistent session faults and
-discards the arena and values. A callback or guest trap with an intact heap
-leaves earlier mutations and host effects in place. No guest or native
+recoverable contract. The collector prepays one arena scan for sweep or mark rollback. A
+collection budget failure rolls marks back within that allowance and leaves
+the session Ready. An invariant failure or Rust callback panic faults the
+session and discards the arena and resource registrations. Faulted sessions
+allow release of outstanding invalidated value tokens and close. A callback
+or guest trap with an intact heap leaves earlier mutations and host effects
+in place. No guest or native
 callback executes during cleanup.
 
 Hosted native execution and independent review of the safe core, unsafe

@@ -162,16 +162,39 @@ impl Heap {
         roots: impl IntoIterator<Item = Option<&'root Value>>,
         work: &mut usize,
     ) -> Result<(), Failure> {
-        fn charge(work: &mut usize, amount: usize) -> Result<(), Failure> {
-            *work = work
-                .checked_sub(amount)
-                .ok_or(Failure::Trap("garbage collection work budget exhausted"))?;
-            Ok(())
-        }
-
-        // Pay the full sweep cost up front. Mark failures leave the arena
-        // unswept; the VM discards the invocation on any collection failure.
+        // Reserve one full arena pass before writing any marks. Use it
+        // either to sweep or to clear marks if bounded tracing stops early.
         charge(work, self.slots.len())?;
+        if let Err(error) = self.mark(roots, work) {
+            for slot in &mut self.slots {
+                if slot.marked {
+                    slot.marked = false;
+                    slot.link = None;
+                }
+            }
+            return Err(error);
+        }
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if slot.marked {
+                slot.marked = false;
+            } else if slot.object.take().is_some() {
+                self.live_bytes -= slot.bytes;
+                slot.bytes = 0;
+                if let Some(next) = slot.generation.checked_add(1) {
+                    slot.generation = next;
+                    slot.link = self.free;
+                    self.free = Some(index);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn mark<'root>(
+        &mut self,
+        roots: impl IntoIterator<Item = Option<&'root Value>>,
+        work: &mut usize,
+    ) -> Result<(), Failure> {
         let mut pending = None;
         for root in roots {
             charge(work, 1)?;
@@ -202,21 +225,15 @@ impl Heap {
                 }
             }
         }
-        for (index, slot) in self.slots.iter_mut().enumerate() {
-            if slot.marked {
-                slot.marked = false;
-            } else if slot.object.take().is_some() {
-                self.live_bytes -= slot.bytes;
-                slot.bytes = 0;
-                if let Some(next) = slot.generation.checked_add(1) {
-                    slot.generation = next;
-                    slot.link = self.free;
-                    self.free = Some(index);
-                }
-            }
-        }
         Ok(())
     }
+}
+
+fn charge(work: &mut usize, amount: usize) -> Result<(), Failure> {
+    *work = work
+        .checked_sub(amount)
+        .ok_or(Failure::Trap("garbage collection work budget exhausted"))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -334,6 +351,11 @@ mod tests {
         assert_eq!(heap.live_bytes, live);
         assert!(heap.get(&child).is_ok());
         assert!(heap.get(&unrelated).is_ok());
+        assert!(heap.slots.iter().all(|slot| !slot.marked));
+        heap.collect([Some(&root)], &mut 5).unwrap();
+        assert!(heap.get(&child).is_ok());
+        assert!(heap.get(&parent).is_ok());
+        assert!(heap.get(&unrelated).is_err());
     }
 
     #[test]

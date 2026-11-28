@@ -268,3 +268,23 @@ fn edits_to_dependencies_manifests_and_aliases_stale_the_lock() {
     silent(tree.command("lock"));
     silent(tree.command("check"));
 }
+
+#[test]
+fn extern_declarations_are_checked_and_locked_before_cli_run_rejects_them() {
+    let tree = Tree::project();
+    tree.write(
+        "src/main.bw",
+        "extern fn unused()\nfn main() { print(27) }\n",
+    );
+    silent(tree.command("lock"));
+    let lock = tree.lock();
+    silent(tree.command("check"));
+    reject(tree.command("run"), 2, &["unlinked extern declarations"]);
+    assert_eq!(tree.lock(), lock);
+    silent(execute("check", &tree.0.join("src/main.bw")));
+    reject(
+        execute("run", &tree.0.join("src/main.bw")),
+        2,
+        &["unlinked extern declarations"],
+    );
+}

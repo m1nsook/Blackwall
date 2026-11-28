@@ -48,10 +48,10 @@ temporary token saved by a callback fails lookup when that callback returns.
 Callbacks may use an independently owned Rust session. The context cannot
 execute guest functions or mutate the persistent root table. A host-defined
 callback or output error returns the session to Ready. An unwinding Rust
-callback, internal invariant failure or failed collection faults the
-session, clears the heap and tables, and invalidates their tokens. A faulted
-session can be closed. Close invokes no guest code and waits for no host
-destructors.
+callback or internal invariant failure faults the session and drops its
+heap and resource registrations. Faulted sessions allow release of
+outstanding invalidated value tokens and close. Close invokes no guest
+code or native callbacks.
 
 ## C and C++
 
@@ -124,8 +124,10 @@ live heap and arena slot accounting are shared with the legacy VM. Host
 strings charge the same heap budget and receive a fresh per-operation
 allocation and collector-work budget. Metadata tables are individually
 bounded by entry count. Collector work includes persistent roots and
-callback temporaries. When collection fails, the session faults and discards
-its heap with no subsequent collection on that arena. Live bytes are logical
+callback temporaries. The collector prepays one arena scan and spends it
+either sweeping or clearing all marks and live worklist links. A collection
+budget error preserves the unswept arena and returns the session to Ready.
+An invariant failure faults the session and discards the arena. Live bytes are logical
 accounting and do not include allocator metadata.
 
 The supplied pointer regions must be valid for the declared length and
