@@ -16,6 +16,10 @@ This repository establishes the language, compiler, execution model, standard li
 
 - [Language design charter](docs/vision.md)
 - [Initial language slice](docs/specification/initial-language.md)
+- [Initial grammar](docs/specification/grammar-v0.md)
+- [First executable milestone](docs/implementation/first-executable.md)
+- [Active development plan](PLANS.md)
+- [Engineering instructions](AGENTS.md)
 - [Development roadmap](docs/roadmap.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Research and feasibility plan](docs/research/README.md)
@@ -27,16 +31,15 @@ Research before implementation. Document significant architectural decisions and
 ## Repository workflow
 
 - `main`: reviewed, stable project state.
-- `develop`: ongoing integration and development.
 - `research/*`: isolated research and feasibility work.
 - `feature/*`: individual implementation or documentation changes.
 - `fix/*`: corrections.
 
-Use issues to track research questions, architectural decisions, implementation tasks and bugs. Review changes before merging into the stable branch.
+Use issues to track research questions, architectural decisions, implementation tasks and bugs. Group related work into coherent milestone PRs with focused commits. Use main as the base unless an active integration branch is documented. Review changes and applicable checks before merging.
 
 ## Status
 
-Research phase; no compiler or runtime implementation exists yet. Licensed under MIT OR Apache-2.0.
+Initial architectural contracts selected; first executable milestone planned, not implemented. No compiler or runtime implementation exists yet. Licensed under MIT OR Apache-2.0.
 
 ## License
 
