@@ -6,19 +6,19 @@ Record each significant choice in an ADR with context, requirements, alternative
 
 | ID | Subject | Status |
 | --- | --- | --- |
-| ADR-0001 | Language identity and target audience | Proposed |
-| ADR-0002 | Core design principles and minimum executable slice | Proposed |
+| [ADR-0001](0007-0013-foundation.md) | Language identity and target audience | Accepted (validation pending) |
+| [ADR-0002](0007-0013-foundation.md) | Core design principles and minimum executable slice | Accepted (validation pending) |
 | [ADR-0003](0003-technology-stack.md) | Implementation language and technology stack | Accepted (validation pending) |
 | [ADR-0004](0004-execution-model.md) | Execution model and initial backend | Accepted (validation pending) |
 | [ADR-0005](0005-type-system.md) | Type system and inference | Accepted (validation pending) |
 | [ADR-0006](0006-memory-management.md) | Memory and resource management | Accepted (validation pending) |
-| ADR-0007 | Runtime architecture and lifecycle | Open |
-| ADR-0008 | Intermediate representation | Open |
-| ADR-0009 | Embedding and foreign function interface | Open |
-| ADR-0010 | Error handling and failure semantics | Open |
-| ADR-0011 | Concurrency and scheduling | Open |
-| ADR-0012 | Security and isolation | Open |
-| ADR-0013 | Modules, packages and dependencies | Open |
+| [ADR-0007](0007-0013-foundation.md) | Runtime architecture and lifecycle | Accepted (validation pending) |
+| [ADR-0008](0007-0013-foundation.md) | Intermediate representation | Accepted (validation pending) |
+| [ADR-0009](0007-0013-foundation.md) | Embedding and foreign function interface | Accepted (validation pending) |
+| [ADR-0010](0007-0013-foundation.md) | Error handling and failure semantics | Accepted (validation pending) |
+| [ADR-0011](0007-0013-foundation.md) | Concurrency and scheduling | Accepted (validation pending) |
+| [ADR-0012](0007-0013-foundation.md) | Security and isolation | Accepted (validation pending) |
+| [ADR-0013](0007-0013-foundation.md) | Modules, packages and dependencies | Accepted (validation pending) |
 | [ADR-0014](0014-licensing.md) | Licensing and distribution | Accepted |
 
 ## Established project constraints
