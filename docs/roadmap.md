@@ -1,0 +1,43 @@
+# Development roadmap
+
+Status: Draft. Dates are targets, not deadlines.
+
+Development began 28 November 2026. The required direction is an operational language during 2027, with no fixed release date. AI assistance may accelerate implementation and documentation, but does not replace verification.
+
+## Phase 0 — Foundations (start now)
+
+- Establish project charter, requirements and architecture decision process.
+- Compare existing language and embedding architectures.
+- Define a minimal executable language slice and its observable semantics.
+- Specify experiments with acceptance criteria before choosing technologies.
+- Select licensing terms before accepting external contributions or reusing code.
+
+Exit: Owner-approved design goals and a ranked, documented research backlog.
+
+## Phase 1 — Feasibility
+
+Evaluate implementation languages, execution backends, type semantics, memory representation and host integration. Use bounded experiments; record failures, benchmarks and reproducible commands.
+
+Exit: Enough evidence to select an initial implementation architecture, with unresolved risks documented.
+
+## Phase 2 — First executable vertical slice (2027 target)
+
+Proposed minimum: accept a .bw file; parse and check a small program; execute functions, variables, arithmetic and control flow; report invalid programs with source locations; run conformance tests. The compiler implementation and execution route remain open.
+
+Exit: A reproducible standalone demonstration on at least one supported host, with a documented route to cross-platform operation.
+
+## Phase 3 — Usable pre-alpha
+
+Expand the type model, modules, basic library and diagnostics. Validate resource management and native interoperability. Test on multiple platforms and with an unrelated native reference host.
+
+Exit: Programs are useful beyond the initial demonstration, and integration contracts are documented and exercised.
+
+## Phase 4 — Tooling and ecosystem
+
+Prioritize formatter, editor integration, debugging, local packages and distribution as justified by usage. A public registry, native optimization and additional backends require separate decisions.
+
+The independent Cyberpunk SDK is a separate repository and roadmap. It may consume early experimental builds, but game-specific requirements must not silently redefine core semantics.
+
+## Scheduling policy
+
+Progress is gated by evidence, not calendar quarters. Scope may be reduced to keep the 2027 functional target realistic; correctness and reproducible tests are not optional. Parallel work is appropriate when dependencies are understood.
