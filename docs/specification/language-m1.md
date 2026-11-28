@@ -1,9 +1,14 @@
 # M1 — Language expansion specification
 
-Status: initial implementation contract, not implemented
+Status: initial implementation contract; scalar features in implementation
 Date: 28 November 2026
 
 This specification extends M0; the existing grammar and observable behavior remain normative except for explicitly described additions. Do not remove existing working syntax. Newly reserved words are a pre-alpha compatibility exception; document them. No game APIs, modules, FFI, concurrency, user-defined generics, exceptions or public bytecode encoding are introduced.
+
+The current scalar implementation supports numeric types and conversions and
+identifier interpolation. The new built-in scalar names and aliases are
+reserved in declarations. The remaining language additions and the managed
+heap are pending. See the [active plan](../../PLANS.md) for verification.
 
 ## Numeric types
 

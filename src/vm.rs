@@ -4,6 +4,7 @@ use crate::{
     Category, Error, Program, Span,
     bytecode::{Code, Instruction, Module},
     hir::{Constant, Operator},
+    numeric::{Number, Outcome},
     syntax::{Op, Type},
 };
 
@@ -12,7 +13,7 @@ pub struct Limits {
     pub instructions: usize,
     pub call_frames: usize,
     pub operands: usize,
-    /// Cumulative bytes charged for local slots and concatenated string payloads per invocation.
+    /// Cumulative bytes charged for local slots and generated string storage per invocation.
     pub allocation_bytes: usize,
 }
 
@@ -102,7 +103,7 @@ impl Drop for ResetState<'_> {
 
 #[derive(Clone)]
 enum Value<'p> {
-    Int(i64),
+    Numeric(Number),
     Bool(bool),
     Literal(&'p str),
     String(Rc<String>),
@@ -112,7 +113,7 @@ enum Value<'p> {
 impl<'p> From<&'p Constant> for Value<'p> {
     fn from(constant: &'p Constant) -> Self {
         match constant {
-            Constant::Int(value) => Self::Int(*value),
+            Constant::Numeric(value) => Self::Numeric(*value),
             Constant::Bool(value) => Self::Bool(*value),
             Constant::String(value) => Self::Literal(value),
             Constant::Unit => Self::Unit,
@@ -317,7 +318,9 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 let right = self.pop()?;
                 let value = match operator.0 {
                     Op::Neg => match right {
-                        Value::Int(value) => checked(value.checked_neg())?,
+                        Value::Numeric(value) => {
+                            Value::Numeric(value.negate().ok_or(Failure::Trap("numeric overflow"))?)
+                        }
                         _ => return Err(Failure::Internal),
                     },
                     Op::Not => match right {
@@ -341,9 +344,18 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 _ => return Err(Failure::Internal),
             },
             Code::Call(id) => self.call(id, span)?,
+            Code::Convert(_, ty) => {
+                let Value::Numeric(value) = self.pop()? else {
+                    return Err(Failure::Internal);
+                };
+                self.push(Value::Numeric(value.convert(ty).ok_or(Failure::Trap(
+                    "numeric conversion outside target range",
+                ))?))?;
+            }
+            Code::Interpolate(count) => self.interpolate(count)?,
             Code::Print => {
                 let result = match self.pop()? {
-                    Value::Int(value) => writeln!(self.output, "{value}"),
+                    Value::Numeric(value) => writeln!(self.output, "{value}"),
                     Value::Bool(value) => writeln!(self.output, "{value}"),
                     value @ (Value::Literal(_) | Value::String(_)) => self
                         .output
@@ -369,6 +381,44 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         Ok(false)
     }
 
+    fn interpolate(&mut self, count: usize) -> Result<(), Failure> {
+        let start = self
+            .stack
+            .len()
+            .checked_sub(count)
+            .ok_or(Failure::Internal)?;
+        if start < self.frame()?.base {
+            return Err(Failure::Internal);
+        }
+
+        let mut result = String::new();
+        self.charge(size_of::<String>())?;
+        for index in start..self.stack.len() {
+            let value = self.stack[index].clone();
+            let formatted;
+            let text = match &value {
+                Value::Numeric(value) => {
+                    formatted = value.to_string();
+                    &formatted
+                }
+                Value::Bool(true) => "true",
+                Value::Bool(false) => "false",
+                _ => value.text()?,
+            };
+            self.charge(text.len())?;
+            let capacity = result.capacity();
+            result
+                .try_reserve(text.len())
+                .map_err(|_| ALLOCATION_LIMIT)?;
+            // Keep cumulative growth charges even if a later allocation traps.
+            let growth = result.capacity() - capacity;
+            self.charge(growth.saturating_sub(text.len()))?;
+            result.push_str(text);
+        }
+        self.stack.truncate(start);
+        self.push(Value::String(Rc::new(result)))
+    }
+
     fn binary(
         &mut self,
         operator: Operator,
@@ -377,20 +427,12 @@ impl<'p, W: Write> Execution<'p, '_, W> {
     ) -> Result<Value<'p>, Failure> {
         use Op::*;
         match (operator, left, right) {
-            (Operator(op, Type::Int), Value::Int(left), Value::Int(right)) => match op {
-                Add => checked(left.checked_add(right)),
-                Sub => checked(left.checked_sub(right)),
-                Mul => checked(left.checked_mul(right)),
-                Div if right == 0 => Err(Failure::Trap("division by zero")),
-                Div => checked(left.checked_div(right)),
-                Eq => Ok(Value::Bool(left == right)),
-                Ne => Ok(Value::Bool(left != right)),
-                Lt => Ok(Value::Bool(left < right)),
-                Le => Ok(Value::Bool(left <= right)),
-                Gt => Ok(Value::Bool(left > right)),
-                Ge => Ok(Value::Bool(left >= right)),
-                _ => Err(Failure::Internal),
-            },
+            (Operator(op, _), Value::Numeric(left), Value::Numeric(right)) => {
+                match left.binary(op, right).map_err(Failure::Trap)? {
+                    Outcome::Value(value) => Ok(Value::Numeric(value)),
+                    Outcome::Comparison(value) => Ok(Value::Bool(value)),
+                }
+            }
             (Operator(op @ (Eq | Ne), Type::Bool), Value::Bool(left), Value::Bool(right)) => {
                 Ok(Value::Bool((left == right) == (op == Eq)))
             }
@@ -419,8 +461,4 @@ impl<'p, W: Write> Execution<'p, '_, W> {
             _ => Err(Failure::Internal),
         }
     }
-}
-
-fn checked(value: Option<i64>) -> Result<Value<'static>, Failure> {
-    value.map(Value::Int).ok_or(Failure::Trap("Int overflow"))
 }

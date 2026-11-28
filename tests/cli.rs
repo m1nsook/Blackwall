@@ -68,3 +68,37 @@ fn exit_codes_and_diagnostics() {
         }
     }
 }
+
+#[test]
+fn diagnostics_include_multiple_errors_and_unicode_excerpt() {
+    let folder =
+        Fixture(std::env::temp_dir().join(format!("blackwall-diags-{}", std::process::id())));
+    std::fs::create_dir(&folder.0).unwrap();
+    let path = folder.0.join("diagnostics.bw");
+    std::fs::write(
+        &path,
+        "fn main() {\n\tprint(f\"é {missing}\")\n}\nfn f() { print(unknown) }",
+    )
+    .unwrap();
+    let output = bwc("check", &path);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(diagnostic.matches("[BW003]").count(), 2, "{diagnostic}");
+    assert!(
+        diagnostic.contains("  | \tprint(f\"é {missing}\")"),
+        "{diagnostic}"
+    );
+    assert!(
+        diagnostic.contains("  | \t           ^^^^^^^"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
+fn run_m1_scalar_example() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/m1-scalars.bw");
+    let run = bwc("run", &path);
+    assert!(run.status.success());
+    assert_eq!(run.stdout, b"Count: 4\n1.6\n");
+    assert!(run.stderr.is_empty());
+}

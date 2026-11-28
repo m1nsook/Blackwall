@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::{
     Category, Error, Span,
+    numeric::Number,
     syntax::{self, Expression, Name, Op, Statement, Type},
 };
 
@@ -13,12 +14,12 @@ impl Operator {
         use Op::*;
         use Type::*;
         Some(match self {
-            Self(Neg, Int) | Self(Not, Bool) => (1, self.1),
-            Self(Add | Sub | Mul | Div, Int) => (2, Int),
+            Self(Neg, ty) if ty.signed_numeric() => (1, ty),
+            Self(Not, Bool) => (1, Bool),
+            Self(Add | Sub | Mul | Div, ty) if ty.numeric() => (2, ty),
+            Self(Eq | Ne | Lt | Le | Gt | Ge, ty) if ty.numeric() => (2, Bool),
             Self(Add, String) => (2, String),
-            Self(Eq | Ne, Int | Bool | String)
-            | Self(Lt | Le | Gt | Ge, Int)
-            | Self(And | Or, Bool) => (2, Bool),
+            Self(Eq | Ne, Bool | String) | Self(And | Or, Bool) => (2, Bool),
             _ => return None,
         })
     }
@@ -60,7 +61,7 @@ pub(crate) enum Stmt {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Constant {
-    Int(i64),
+    Numeric(Number),
     Bool(bool),
     String(String),
     Unit,
@@ -69,7 +70,7 @@ pub(crate) enum Constant {
 impl Constant {
     pub fn ty(&self) -> Type {
         match self {
-            Self::Int(_) => Type::Int,
+            Self::Numeric(value) => value.ty(),
             Self::Bool(_) => Type::Bool,
             Self::String(_) => Type::String,
             Self::Unit => Type::Unit,
@@ -88,6 +89,8 @@ pub(crate) enum ExprKind {
     Load(usize),
     Call(usize, Vec<Expr>),
     Print(Box<Expr>),
+    Convert(Type, Type, Box<Expr>),
+    Interpolate(Vec<Expr>),
     Unary(Operator, Box<Expr>),
     Binary(Operator, Box<Expr>, Box<Expr>),
 }
@@ -103,7 +106,7 @@ fn duplicate(name: Name<'_>, previous: Span) -> Error {
 }
 
 fn unreserved(name: Name<'_>) -> Result<(), Error> {
-    if matches!(name.0, "Int" | "Bool" | "String" | "Unit" | "print") {
+    if Type::named(name.0).is_some() || name.0 == "print" {
         return Err(semantic(name.1, format!("'{}' is reserved", name.0)));
     }
     Ok(())
@@ -119,15 +122,26 @@ fn require(actual: Type, expected: Type, span: Span) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn check(ast: &[syntax::Function<'_>]) -> Result<Hir, Error> {
-    let mut names = HashMap::new();
+pub(crate) fn check(ast: &[syntax::Function<'_>]) -> Result<Hir, Vec<Error>> {
+    let mut names: HashMap<_, usize> = HashMap::new();
     let mut signatures: Vec<Signature> = Vec::new();
+    let mut errors = Vec::new();
     for function in ast {
         let name = function.name;
-        unreserved(name)?;
-        if let Some(previous) = names.insert(name.0, signatures.len()) {
-            return Err(duplicate(name, signatures[previous].span));
+        let result = unreserved(name).and_then(|()| {
+            if let Some(&previous) = names.get(name.0) {
+                return Err(duplicate(name, signatures[previous].span));
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            errors.push(error);
+            if errors.len() == 100 {
+                break;
+            }
+            continue;
         }
+        names.insert(name.0, signatures.len());
         signatures.push(Signature {
             name: name.0.into(),
             span: name.1,
@@ -135,15 +149,18 @@ pub(crate) fn check(ast: &[syntax::Function<'_>]) -> Result<Hir, Error> {
             result: function.result,
         });
     }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
     let entry = *names
         .get("main")
-        .ok_or_else(|| semantic(Span::default(), "missing main()"))?;
+        .ok_or_else(|| vec![semantic(Span::default(), "missing main()")])?;
     let main = &signatures[entry];
     if !main.params.is_empty() || main.result != Type::Unit {
-        return Err(semantic(
+        return Err(vec![semantic(
             main.span,
             "main must take no parameters and return Unit",
-        ));
+        )]);
     }
     let mut bodies = Vec::new();
     for function in ast {
@@ -154,17 +171,29 @@ pub(crate) fn check(ast: &[syntax::Function<'_>]) -> Result<Hir, Error> {
             locals: Vec::new(),
             scopes: vec![HashMap::new()],
         };
-        for &(name, ty) in &function.params {
-            checker.bind(name, ty, false)?;
+        let result = (|| {
+            for &(name, ty) in &function.params {
+                checker.bind(name, ty, false)?;
+            }
+            let body = checker.block(&function.body)?;
+            if function.result != Type::Unit && !body.returns {
+                return Err(semantic(
+                    function.end,
+                    "function can finish without returning a value",
+                ));
+            }
+            Ok((checker.locals, body, function.end))
+        })();
+        match result {
+            Ok(body) => bodies.push(body),
+            Err(error) => errors.push(error),
         }
-        let body = checker.block(&function.body)?;
-        if function.result != Type::Unit && !body.returns {
-            return Err(semantic(
-                function.end,
-                "function can finish without returning a value",
-            ));
+        if errors.len() == 100 {
+            break;
         }
-        bodies.push((checker.locals, body, function.end));
+    }
+    if !errors.is_empty() {
+        return Err(errors);
     }
     let functions = signatures
         .into_iter()
@@ -240,7 +269,7 @@ impl<'src> Checker<'_, 'src> {
             let span = statement.span;
             let (kind, exits) = match &statement.kind {
                 Statement::Bind(name, mutable, annotation, init) => {
-                    let init = self.expr(init)?;
+                    let init = self.expected(init, *annotation)?;
                     if let Some(ty) = annotation {
                         require(init.ty, *ty, init.span)?;
                     }
@@ -256,12 +285,15 @@ impl<'src> Checker<'_, 'src> {
                         error.related = Some(binding.span);
                         return Err(error);
                     }
-                    let value = self.expr(value)?;
+                    let value = self.expected(value, Some(self.locals[binding.slot]))?;
                     require(value.ty, self.locals[binding.slot], value.span)?;
                     (Stmt::Store(binding.slot, value), false)
                 }
                 Statement::Return(value) => {
-                    let value = value.as_ref().map(|value| self.expr(value)).transpose()?;
+                    let value = value
+                        .as_ref()
+                        .map(|value| self.expected(value, Some(self.result)))
+                        .transpose()?;
                     let (ty, check_span) = value
                         .as_ref()
                         .map_or((Type::Unit, span), |expr| (expr.ty, expr.span));
@@ -300,6 +332,10 @@ impl<'src> Checker<'_, 'src> {
     }
 
     fn expr(&self, ast: &syntax::Expr<'_>) -> Result<Expr, Error> {
+        self.expected(ast, None)
+    }
+
+    fn expected(&self, ast: &syntax::Expr<'_>, expected: Option<Type>) -> Result<Expr, Error> {
         let span = ast.span;
         let constant = |value: Constant| Expr {
             ty: value.ty(),
@@ -308,19 +344,49 @@ impl<'src> Checker<'_, 'src> {
         };
         let (kind, ty) = match &ast.kind {
             Expression::Int(text) => {
-                let value = text
-                    .parse()
-                    .map_err(|_| semantic(span, "integer literal outside Int range"))?;
-                return Ok(constant(Constant::Int(value)));
+                return literal_integer(text, false, expected, span).map(constant);
+            }
+            Expression::Float(text) => {
+                let ty = expected.filter(|ty| ty.numeric()).unwrap_or(Type::Float);
+                let number = Number::decimal(text, ty).ok_or_else(|| {
+                    semantic(span, format!("invalid floating literal for {ty:?}"))
+                })?;
+                return Ok(constant(Constant::Numeric(number)));
             }
             Expression::Bool(value) => return Ok(constant(Constant::Bool(*value))),
             Expression::String(value) => return Ok(constant(Constant::String(value.clone()))),
+            Expression::Interpolation(fragments) => {
+                let mut parts = Vec::with_capacity(fragments.len());
+                for fragment in fragments {
+                    match fragment {
+                        syntax::Fragment::Text(text) => {
+                            parts.push(constant(Constant::String(text.clone())));
+                        }
+                        syntax::Fragment::Binding(name) => {
+                            let slot = self.local(*name)?.slot;
+                            let ty = self.locals[slot];
+                            if !ty.printable() {
+                                return Err(semantic(
+                                    name.1,
+                                    "interpolation requires a printable scalar",
+                                ));
+                            }
+                            parts.push(Expr {
+                                kind: ExprKind::Load(slot),
+                                ty,
+                                span: name.1,
+                            });
+                        }
+                    }
+                }
+                (ExprKind::Interpolate(parts), Type::String)
+            }
             Expression::Local(name) => {
                 let slot = self.local(*name)?.slot;
                 (ExprKind::Load(slot), self.locals[slot])
             }
             Expression::Group(inner) => {
-                let mut inner = self.expr(inner)?;
+                let mut inner = self.expected(inner, expected)?;
                 inner.span = span;
                 return Ok(inner);
             }
@@ -328,12 +394,24 @@ impl<'src> Checker<'_, 'src> {
                 if self.lookup(name.0).is_some() {
                     return Err(semantic(name.1, "local binding is not callable"));
                 }
-                if name.0 == "print" {
+                if let Some(ty) = Type::named(name.0).filter(|ty| ty.numeric()) {
+                    let [arg] = args.as_slice() else {
+                        return Err(semantic(span, "numeric conversion expects one argument"));
+                    };
+                    let arg = self.expr(arg)?;
+                    if !arg.ty.numeric() {
+                        return Err(semantic(
+                            arg.span,
+                            "numeric conversion requires a numeric operand",
+                        ));
+                    }
+                    (ExprKind::Convert(arg.ty, ty, Box::new(arg)), ty)
+                } else if name.0 == "print" {
                     let [arg] = args.as_slice() else {
                         return Err(semantic(span, "print expects one argument"));
                     };
                     let arg = self.expr(arg)?;
-                    if arg.ty == Type::Unit {
+                    if !arg.ty.printable() {
                         return Err(semantic(arg.span, "print expects Int, Bool or String"));
                     }
                     (ExprKind::Print(Box::new(arg)), Type::Unit)
@@ -354,7 +432,7 @@ impl<'src> Checker<'_, 'src> {
                     }
                     let mut checked = Vec::new();
                     for (arg, &ty) in args.iter().zip(&signature.params) {
-                        let arg = self.expr(arg)?;
+                        let arg = self.expected(arg, Some(ty))?;
                         require(arg.ty, ty, arg.span)?;
                         checked.push(arg);
                     }
@@ -364,11 +442,13 @@ impl<'src> Checker<'_, 'src> {
             Expression::Unary(op, operand) => {
                 if *op == Op::Neg
                     && let Expression::Int(text) = operand.kind
-                    && text.trim_start_matches('0') == "9223372036854775808"
+                    && (expected.is_some_and(|ty| ty.numeric() && ty != Type::Int)
+                        || text.trim_start_matches('0') == "9223372036854775808")
                 {
-                    return Ok(constant(Constant::Int(i64::MIN)));
+                    return literal_integer(text, true, expected, span).map(constant);
                 }
-                let operand = self.expr(operand)?;
+                let context = expected.filter(|ty| *op == Op::Neg && ty.numeric());
+                let operand = self.expected(operand, context)?;
                 let operator = Operator(*op, operand.ty);
                 let (_, ty) = operator.signature().ok_or_else(|| {
                     semantic(
@@ -379,8 +459,11 @@ impl<'src> Checker<'_, 'src> {
                 (ExprKind::Unary(operator, Box::new(operand)), ty)
             }
             Expression::Binary(op, left, right) => {
-                let left = self.expr(left)?;
-                let right = self.expr(right)?;
+                let context = expected.filter(|ty| {
+                    ty.numeric() && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div)
+                });
+                let left = self.expected(left, context)?;
+                let right = self.expected(right, context)?;
                 require(right.ty, left.ty, right.span)?;
                 let operator = Operator(*op, left.ty);
                 let (_, ty) = operator.signature().ok_or_else(|| {
@@ -397,4 +480,16 @@ impl<'src> Checker<'_, 'src> {
         };
         Ok(Expr { kind, ty, span })
     }
+}
+
+fn literal_integer(
+    text: &str,
+    negative: bool,
+    expected: Option<Type>,
+    span: Span,
+) -> Result<Constant, Error> {
+    let ty = expected.filter(|ty| ty.numeric()).unwrap_or(Type::Int);
+    let value = Number::integer(text, negative, ty)
+        .ok_or_else(|| semantic(span, format!("integer literal outside {ty:?} range")))?;
+    Ok(Constant::Numeric(value))
 }

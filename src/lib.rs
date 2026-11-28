@@ -2,6 +2,7 @@
 
 mod bytecode;
 mod hir;
+mod numeric;
 mod syntax;
 mod vm;
 
@@ -46,6 +47,17 @@ pub enum Category {
 }
 
 impl Category {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Input => "BW001",
+            Self::Syntax => "BW002",
+            Self::Semantic => "BW003",
+            Self::Trap => "BW004",
+            Self::Host => "BW005",
+            Self::Internal => "BW006",
+        }
+    }
+
     pub fn exit_code(self) -> u8 {
         match self {
             Self::Syntax | Self::Semantic => 1,
@@ -89,28 +101,39 @@ impl std::error::Error for Error {}
 pub struct Program(bytecode::Module);
 
 pub fn compile(bytes: &[u8]) -> Result<Program, Error> {
+    compile_diagnostics(bytes).map_err(|errors| {
+        errors
+            .into_iter()
+            .next()
+            .expect("compilation errors are nonempty")
+    })
+}
+
+/// Reports up to 100 independent errors, in source order within each pass.
+/// Lexing and parsing report the first fatal error.
+pub fn compile_diagnostics(bytes: &[u8]) -> Result<Program, Vec<Error>> {
     if bytes.len() > MAX_SOURCE_BYTES {
-        return Err(Error::new(
+        return Err(vec![Error::new(
             Category::Input,
             Span::default(),
             "source exceeds 1 MiB",
-        ));
+        )]);
     }
     let source = std::str::from_utf8(bytes).map_err(|error| {
         let start = error.valid_up_to();
-        Error::new(
+        vec![Error::new(
             Category::Input,
             Span {
                 start,
                 end: start + error.error_len().unwrap_or(bytes.len() - start),
             },
             "source is not valid UTF-8",
-        )
+        )]
     })?;
-    let ast = syntax::parse(source)?;
+    let ast = syntax::parse(source).map_err(|error| vec![error])?;
     let hir = hir::check(&ast)?;
     let module = bytecode::lower(hir);
-    bytecode::verify(&module)?;
+    bytecode::verify(&module).map_err(|error| vec![error])?;
     Ok(Program(module))
 }
 

@@ -59,15 +59,40 @@ M0 is merged (PR #11). Final head 44b375d passed all three hosted conformance jo
 
 Read the [language specification](docs/specification/language-m1.md), [heap contract](docs/implementation/managed-heap-m1.md), and [acceptance gates](docs/implementation/m1-acceptance.md). These contracts are initial engineering selections; validate and document any necessary corrections before departing from them.
 
-- [ ] Baseline M0 and inspect current frontend/runtime.
-- [ ] Extend canonical types, numeric literals, conversions, grammar and HIR.
-- [ ] Implement optionals, arrays, nominal structs/enums and interpolation.
-- [ ] Extend bytecode verifier and integrate bounded managed heap with precise tracing.
-- [ ] Add diagnostics, stress GC and deterministic adversarial/conformance tests.
-- [ ] Verify debug/release, exact example output, formatting, Clippy and three-platform CI.
-- [ ] Record exploratory collector measurements, documented limitations and reviewed completion.
+- [x] Baseline M0 and inspect the frontend, verifier and runtime.
+- [x] Implement canonical scalar aliases, contextual numeric literals, checked conversions and interpolation through verified bytecode.
+- [x] Add category codes, bounded independent diagnostic reporting and CLI excerpts.
+- [ ] Intern structural types and implement optionals, arrays and nominal structs/enums.
+- [ ] Integrate the managed heap, precise bounded tracing and allocation accounting.
+- [ ] Add heap stress, reachability oracle, limit-boundary and aggregate conformance cases.
+- [ ] Verify the full M1 example and three-platform CI at the reviewed M1 head.
+- [ ] Record collector measurements and reviewed completion.
 
-No M1 Rust implementation, tests or benchmarks exist yet. The design is ready for implementation after this batch is merged. Use Codex's configured Rust environment to execute and verify it.
+### Scalar implementation evidence
+
+Rust 1.100.1 on `x86_64-unknown-linux-gnu`. Clean baseline
+`de04bbf` passed all 19 tests with `cargo test --locked`.
+
+| Command | Observed result |
+| --- | --- |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo clippy --locked --all-targets -- -D warnings` | Passed |
+| `cargo test --locked` | 30 passed |
+| `cargo test --locked --release` | 30 passed |
+| `cargo run --locked --release --bin bwc -- run examples/hello.bw` | Exit 0; exact output `Blackwall\n3\n` |
+| `cargo run --locked --release --bin bwc -- run examples/m1-scalars.bw` | Exit 0; exact output `Count: 4\n1.6\n` |
+| `node --test scripts/build-wiki.test.cjs` | 2 passed |
+| `node scripts/build-wiki.cjs <new-output-dir>` | Generated 20 wiki files |
+
+The scalar tests exercise all integer widths, float precision and nonfinite
+failures, exclusive signed and unsigned 64-bit conversion limits, malformed
+bytecode operands, interpolation, and bounded generated inputs. Compiler
+spellings of scalar aliases resolve to the same internal type. The existing
+VM has no cyclic guest object representation.
+
+The complete `examples/m1.bw` program and collector measurements require
+aggregate and heap support. Hosted conformance and independent review for
+this branch are pending.
 
 ### Next milestones
 

@@ -34,6 +34,8 @@ pub(crate) enum Code {
     Branch { when: bool, target: usize },
     Call(usize),
     Print,
+    Convert(Type, Type),
+    Interpolate(usize),
     Return,
 }
 
@@ -181,6 +183,17 @@ impl Emitter<'_> {
                 self.expr(*arg);
                 self.emit(Code::Print, span);
             }
+            ExprKind::Interpolate(parts) => {
+                let count = parts.len();
+                for part in parts {
+                    self.expr(part);
+                }
+                self.emit(Code::Interpolate(count), span);
+            }
+            ExprKind::Convert(from, to, operand) => {
+                self.expr(*operand);
+                self.emit(Code::Convert(from, to), span);
+            }
             ExprKind::Unary(op, arg) => {
                 self.expr(*arg);
                 self.emit(Code::Apply(op), span);
@@ -229,6 +242,16 @@ pub(crate) fn verify(module: &Module) -> Result<(), Error> {
             if entry.signature.params.is_empty() && entry.signature.result == Type::Unit => {}
         _ => return Err(invalid(Span::default(), "invalid bytecode entry")),
     }
+    if module
+        .constants
+        .iter()
+        .any(|constant| matches!(constant, Constant::Numeric(value) if !value.valid()))
+    {
+        return Err(invalid(
+            Span::default(),
+            "invalid numeric bytecode constant",
+        ));
+    }
     let mut work = MAX_VERIFIER_WORK;
     for function in &module.functions {
         verify_function(module, function, &mut work)?;
@@ -253,6 +276,8 @@ fn verify_function(module: &Module, function: &Function, work: &mut usize) -> Re
             Code::Load(slot) | Code::Store(slot) => slot < function.locals.len(),
             Code::Jump(target) | Code::Branch { target, .. } => target < function.code.len(),
             Code::Call(id) => id < module.functions.len(),
+            Code::Convert(from, to) => from.numeric() && to.numeric(),
+            Code::Interpolate(count) => count <= crate::MAX_SOURCE_BYTES,
             Code::Apply(operator) => {
                 operator.signature().is_some() && !matches!(operator.0, Op::And | Op::Or)
             }
@@ -406,11 +431,21 @@ fn transfer(
             }
             state.stack.push(signature.result);
         }
+        Code::Convert(from, to) => {
+            pop(&mut state.stack, from)?;
+            state.stack.push(to);
+        }
+        Code::Interpolate(count) => {
+            charge(work, count, span)?;
+            for _ in 0..count {
+                if !state.stack.pop().is_some_and(Type::printable) {
+                    return Err(invalid(span, "invalid interpolation operand"));
+                }
+            }
+            state.stack.push(Type::String);
+        }
         Code::Print => {
-            if !matches!(
-                state.stack.pop(),
-                Some(Type::Int | Type::Bool | Type::String)
-            ) {
+            if !state.stack.pop().is_some_and(Type::printable) {
                 return Err(invalid(span, "invalid bytecode print operand"));
             }
             state.stack.push(Type::Unit);

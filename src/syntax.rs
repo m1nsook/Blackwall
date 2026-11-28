@@ -6,6 +6,15 @@ const MAX_DEPTH: usize = 128;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Type {
     Int,
+    Int8,
+    Int16,
+    Int32,
+    UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
+    Float,
+    Float32,
     Bool,
     String,
     Unit,
@@ -42,7 +51,9 @@ enum Kind {
     False,
     Name,
     Integer,
+    Float,
     String,
+    Interpolation,
     LParen,
     RParen,
     LBrace,
@@ -113,7 +124,9 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                 }
                 continue;
             }
-            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+            b'a'..=b'z' | b'A'..=b'Z' | b'_'
+                if byte != b'f' || bytes.get(cursor) != Some(&b'"') =>
+            {
                 while bytes
                     .get(cursor)
                     .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
@@ -137,9 +150,40 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                 while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
                     cursor += 1;
                 }
-                Kind::Integer
+                let mut kind = Kind::Integer;
+                if bytes.get(cursor) == Some(&b'.')
+                    && bytes.get(cursor + 1).is_some_and(u8::is_ascii_digit)
+                {
+                    kind = Kind::Float;
+                    cursor += 1;
+                    while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
+                        cursor += 1;
+                    }
+                }
+                if matches!(bytes.get(cursor), Some(b'e' | b'E')) {
+                    kind = Kind::Float;
+                    cursor += 1;
+                    if matches!(bytes.get(cursor), Some(b'+' | b'-')) {
+                        cursor += 1;
+                    }
+                    let exponent = cursor;
+                    while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
+                        cursor += 1;
+                    }
+                    if exponent == cursor {
+                        return Err(error(
+                            Span { start, end: cursor },
+                            "expected exponent digits",
+                        ));
+                    }
+                }
+                kind
             }
-            b'"' => {
+            b'"' | b'f' => {
+                let interpolated = byte == b'f';
+                if interpolated {
+                    cursor += 1;
+                }
                 loop {
                     match bytes.get(cursor) {
                         Some(b'"') => {
@@ -167,7 +211,11 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                         Some(_) => cursor += 1,
                     }
                 }
-                Kind::String
+                if interpolated {
+                    Kind::Interpolation
+                } else {
+                    Kind::String
+                }
             }
             b'(' => {
                 parens += 1;
@@ -273,13 +321,20 @@ pub(crate) struct Expr<'a> {
 
 pub(crate) enum Expression<'a> {
     Int(&'a str),
+    Float(&'a str),
     Bool(bool),
     String(String),
+    Interpolation(Vec<Fragment<'a>>),
     Local(Name<'a>),
     Call(Name<'a>, Vec<Expr<'a>>),
     Group(Box<Expr<'a>>),
     Unary(Op, Box<Expr<'a>>),
     Binary(Op, Box<Expr<'a>>, Box<Expr<'a>>),
+}
+
+pub(crate) enum Fragment<'a> {
+    Text(String),
+    Binding(Name<'a>),
 }
 
 pub(crate) fn parse(source: &str) -> Result<Vec<Function<'_>>, Error> {
@@ -327,13 +382,7 @@ impl<'a> Parser<'a> {
     }
     fn ty(&mut self) -> Result<Type, Error> {
         let token = self.expect(Kind::Name, "a type name")?;
-        match token.text {
-            "Int" => Ok(Type::Int),
-            "Bool" => Ok(Type::Bool),
-            "String" => Ok(Type::String),
-            "Unit" => Ok(Type::Unit),
-            _ => Err(error(token.span, "expected Int, Bool, String or Unit")),
-        }
+        Type::named(token.text).ok_or_else(|| error(token.span, "unknown type name"))
     }
     fn newlines(&mut self) {
         while self.take(Kind::Nl) {}
@@ -494,9 +543,11 @@ impl<'a> Parser<'a> {
         if !matches!(
             kind,
             Kind::Integer
+                | Kind::Float
                 | Kind::True
                 | Kind::False
                 | Kind::String
+                | Kind::Interpolation
                 | Kind::Name
                 | Kind::LParen
                 | Kind::Minus
@@ -532,8 +583,10 @@ impl<'a> Parser<'a> {
             _ => {
                 let kind = match kind {
                     Kind::Integer => Expression::Int(value),
+                    Kind::Float => Expression::Float(value),
                     Kind::True | Kind::False => Expression::Bool(kind == Kind::True),
                     Kind::String => Expression::String(decode(value)),
+                    Kind::Interpolation => Expression::Interpolation(interpolation(value, span)?),
                     _ => Expression::Local((value, span)),
                 };
                 Expr {
@@ -584,15 +637,80 @@ fn decode(text: &str) -> String {
     let mut chars = text[1..text.len() - 1].chars();
     while let Some(ch) = chars.next() {
         result.push(if ch == '\\' {
-            match chars.next().expect("lexer checks escapes") {
-                'n' => '\n',
-                'r' => '\r',
-                't' => '\t',
-                escaped => escaped,
-            }
+            decode_escape(chars.next().expect("lexer checks escapes"))
         } else {
             ch
         });
     }
     result
+}
+
+fn interpolation(token: &str, span: Span) -> Result<Vec<Fragment<'_>>, Error> {
+    let text = &token[2..token.len() - 1];
+    let mut fragments = Vec::new();
+    let mut pending = String::new();
+    let mut chars = text.char_indices().peekable();
+    while let Some((index, ch)) = chars.next() {
+        let start = span.start + 2 + index;
+        let brace = Span {
+            start,
+            end: start + 1,
+        };
+        match ch {
+            '\\' => {
+                let (_, escaped) = chars.next().expect("lexer checks escapes");
+                pending.push(decode_escape(escaped));
+            }
+            '{' | '}' if chars.peek().is_some_and(|&(_, next)| next == ch) => {
+                chars.next();
+                pending.push(ch);
+            }
+            '{' => {
+                let name_start = index + 1;
+                let Some((_, first)) = chars.next() else {
+                    return Err(error(brace, "unterminated interpolation placeholder"));
+                };
+                if !(first.is_ascii_alphabetic() || first == '_') {
+                    return Err(error(
+                        brace,
+                        "expected an identifier in interpolation placeholder",
+                    ));
+                }
+                while chars
+                    .peek()
+                    .is_some_and(|&(_, ch)| ch.is_ascii_alphanumeric() || ch == '_')
+                {
+                    chars.next();
+                }
+                let Some((end, '}')) = chars.next() else {
+                    return Err(error(brace, "expected '}' after interpolation identifier"));
+                };
+                if !pending.is_empty() {
+                    fragments.push(Fragment::Text(std::mem::take(&mut pending)));
+                }
+                fragments.push(Fragment::Binding((
+                    &text[name_start..end],
+                    Span {
+                        start: start + 1,
+                        end: span.start + 2 + end,
+                    },
+                )));
+            }
+            '}' => return Err(error(brace, "unmatched '}' in interpolation")),
+            ch => pending.push(ch),
+        }
+    }
+    if !pending.is_empty() {
+        fragments.push(Fragment::Text(pending));
+    }
+    Ok(fragments)
+}
+
+fn decode_escape(escaped: char) -> char {
+    match escaped {
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        escaped => escaped,
+    }
 }

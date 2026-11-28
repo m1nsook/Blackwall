@@ -3,7 +3,11 @@ use super::*;
 fn module(code: Vec<Code>) -> Module {
     Module {
         entry: 0,
-        constants: vec![Constant::Unit, Constant::Bool(true), Constant::Int(42)],
+        constants: vec![
+            Constant::Unit,
+            Constant::Bool(true),
+            Constant::Numeric(crate::numeric::Number::Integer(Type::Int, 42)),
+        ],
         functions: vec![Function {
             signature: Signature {
                 name: "main".into(),
@@ -205,4 +209,36 @@ fn verifier_work_is_bounded() {
     let error = verify_function(&test, &test.functions[0], &mut 1).unwrap_err();
     assert_eq!(error.category, Category::Semantic);
     assert!(error.message.contains("verification limit"));
+}
+
+#[test]
+fn numeric_constants_and_conversions_are_verified() {
+    use crate::numeric::Number;
+
+    for value in [
+        Number::Integer(Type::Int8, 128),
+        Number::Double(f64::INFINITY),
+    ] {
+        let mut test = module(vec![Code::Constant(0), Code::Return]);
+        test.constants.push(Constant::Numeric(value));
+        assert!(
+            verify(&test)
+                .unwrap_err()
+                .message
+                .contains("numeric bytecode constant")
+        );
+    }
+
+    rejects(
+        vec![
+            Code::Constant(0),
+            Code::Return,
+            Code::Convert(Type::Bool, Type::Int),
+        ],
+        "invalid bytecode operand",
+    );
+    rejects(
+        vec![Code::Constant(2), Code::Convert(Type::Int8, Type::Float)],
+        "type or height",
+    );
 }
