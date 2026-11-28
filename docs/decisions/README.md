@@ -1,6 +1,6 @@
 # Architecture decision register
 
-Status: Initial register. No technical choice below is accepted yet.
+Status: Active register. See individual ADRs for decision scope and outstanding validation.
 
 Record each significant choice in an ADR with context, requirements, alternatives, evidence, decision, consequences, validation and reconsideration conditions. Use status: Open, Proposed, Accepted, Rejected or Superseded. Technical decisions may be accepted under the owner's delegated authority once their rationale and sufficient supporting evidence are documented; link experimental evidence and related issues. The owner retains final authority over product direction, licensing and releases. Record unresolved validation requirements explicitly.
 
@@ -8,7 +8,7 @@ Record each significant choice in an ADR with context, requirements, alternative
 | --- | --- | --- |
 | ADR-0001 | Language identity and target audience | Proposed |
 | ADR-0002 | Core design principles and minimum executable slice | Proposed |
-| ADR-0003 | Compiler implementation language | Open |
+| [ADR-0003](0003-technology-stack.md) | Implementation language and technology stack | Accepted (validation pending) |
 | ADR-0004 | Execution model and initial backend | Open |
 | ADR-0005 | Type system and inference | Open |
 | ADR-0006 | Memory and resource management | Open |
