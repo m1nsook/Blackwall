@@ -36,6 +36,8 @@ Record source versions, exact references, limitations and applicability in each 
 
 The initial execution selection and shared comparison protocol are documented in [execution model research](execution-model.md). No benchmark has yet been performed.
 
+The initial type-system selection is in [ADR-0005](../decisions/0005-type-system.md), with planned positive and negative conformance cases in the [initial language slice](../specification/initial-language.md).
+
 ## Method
 
 Start with comparable workloads and define thresholds before running benchmarks. Record source revision, platform, toolchain, command, test data, results and limitations. Use negative tests, conformance tests and fuzzing when applicable. Compare implementation complexity and maintenance burden as well as performance.
