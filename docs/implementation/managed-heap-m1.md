@@ -1,6 +1,6 @@
 # M1 — Managed heap and runtime contract
 
-Status: implemented on the M1 development branch. See the active plan for verification
+Status: implemented and merged in M1. See the active plan for verification.
 Date: 28 November 2026
 Related: ADR-0006, ADR-0007, ADR-0008, ADR-0012, BW-R006, BW-R009
 
