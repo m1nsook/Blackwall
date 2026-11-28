@@ -35,4 +35,8 @@ Use issues to track research questions, architectural decisions, implementation 
 
 ## Status
 
-Research phase; no compiler or runtime implementation exists yet. Licensing terms remain to be selected.
+Research phase; no compiler or runtime implementation exists yet. Licensed under MIT OR Apache-2.0.
+
+## License
+
+Blackwall is licensed under either the [MIT License](LICENSE-MIT) or [Apache License, Version 2.0](LICENSE-APACHE), at your option. See [contribution guidance](CONTRIBUTING.md) and [ADR-0014](docs/decisions/0014-licensing.md).
