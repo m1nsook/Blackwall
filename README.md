@@ -37,6 +37,8 @@ diagnostics, exit codes and execution limits.
 
 ## Project documents
 
+The [GitHub Wiki](https://github.com/m1nsook/Blackwall/wiki) is generated from `docs/` on `main`. Edit canonical documentation in the repository, not the generated wiki. The workflow mirrors generated pages (including Home and sidebar), removes obsolete wiki paths, and validates supported relative Markdown links before publication.
+
 - [Language design charter](docs/vision.md)
 - [Initial language slice](docs/specification/initial-language.md)
 - [Initial grammar](docs/specification/grammar-v0.md)
