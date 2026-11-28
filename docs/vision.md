@@ -1,0 +1,37 @@
+# Blackwall language design charter
+
+Status: Draft for review — 28 November 2026.
+
+## Established requirements
+
+Blackwall is an independent, general-purpose, cross-platform programming language. Its source extension is `.bw`, its compiler is `bwc`, and development began on 28 November 2026. The goal is a functional implementation at some level during 2027, not a fixed release deadline. The development model is open source; a license has not yet been selected.
+
+Blackwall must not depend on any specific application, game, existing mod framework or source language for its semantics. The Cyberpunk 2077 SDK is a separate future repository and consumer of Blackwall's public integration interfaces.
+
+## Proposed identity
+
+Blackwall should investigate reliable, readable programming with first-class native application embedding. Its initial audience may include application extension authors, developers building plugin systems and general-purpose utility developers. Embeddability is a candidate specialization, not a restriction on where programs may run.
+
+This is a hypothesis to validate against existing languages, particularly Lua, Luau, AngelScript and Wren. Distinctive syntax alone is not sufficient differentiation.
+
+## Proposed principles
+
+- Define observable semantics before choosing a backend.
+- Prefer simple, composable features and useful compile-time guarantees.
+- Specify external resources, foreign object lifetimes and failure behavior.
+- Preserve diagnostic source locations throughout the toolchain.
+- Keep host-specific APIs outside the language specification.
+- Make standalone execution and independent native embedding testable.
+- Prefer measured evidence over popularity or personal preference.
+
+## Non-goals for the first operational milestone
+
+A production-ready SDK, public package registry, optimizing JIT, complete debugger, self-hosting compiler and exhaustive standard library are not prerequisites. No commitment is made to a particular implementation language, execution backend, memory strategy or syntax beyond the established file extension.
+
+## Historical foundation
+
+The original specification compiled a shared typed source into REDscript and Lua with generated bridge code. Its key reusable idea is explicit, typed communication across execution boundaries. Its game/UI blocks and target-specific emitters are not requirements for the independent language.
+
+## Decision authority
+
+The project owner approves significant architectural choices. Drafts and research findings do not become accepted decisions automatically. Experimental code should be isolated from production work until the evidence is reviewed.
