@@ -1,5 +1,6 @@
 #include "blackwall.h"
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -80,6 +81,33 @@ extern "C" bw_status BW_CALL copy(bw_context context, void *data, const bw_value
     CHECK(bw_value_copy_string(context, payload, bytes, sizeof(bytes), &length) == BW_OK);
     CHECK(bw_value_string(context, bytes, length, &owned) == BW_OK);
     return bw_value_optional(context, host.optional, owned, result);
+}
+
+static void registry_capacity() {
+    std::array<bw_program, 128> programs{};
+    for (auto &program : programs) {
+        CHECK(bw_compile(BW_LIBRARY, nullptr, 0, &program) == BW_OK);
+    }
+    bw_program extra_program = 99;
+    CHECK(bw_compile(BW_LIBRARY, nullptr, 0, &extra_program) == BW_TRAP && extra_program == 0);
+    CHECK(bw_program_release(programs.back()) == BW_OK);
+    CHECK(bw_compile(BW_LIBRARY, nullptr, 0, &programs.back()) == BW_OK);
+
+    std::array<bw_runtime, 128> runtimes{};
+    for (auto &runtime : runtimes) {
+        CHECK(bw_runtime_create(programs.front(), nullptr, 0, nullptr, nullptr, &runtime) == BW_OK);
+    }
+    bw_runtime extra_runtime = 99;
+    CHECK(bw_runtime_create(programs.front(), nullptr, 0, nullptr, nullptr, &extra_runtime) == BW_TRAP
+          && extra_runtime == 0);
+    CHECK(bw_runtime_close(runtimes.back()) == BW_OK);
+    CHECK(bw_runtime_create(programs.front(), nullptr, 0, nullptr, nullptr, &runtimes.back()) == BW_OK);
+    for (const auto runtime : runtimes) {
+        CHECK(bw_runtime_close(runtime) == BW_OK);
+    }
+    for (const auto program : programs) {
+        CHECK(bw_program_release(program) == BW_OK);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -172,6 +200,7 @@ int main(int argc, char **argv) {
         CHECK(bw_program_release(project) == BW_OK);
         CHECK(bw_runtime_close(runtime) == BW_OK);
     }
+    registry_capacity();
     std::printf("C++ inventory: resource 21, %u optional round trips\n", host.calls);
     return EXIT_SUCCESS;
 }

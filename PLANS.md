@@ -310,9 +310,10 @@ release library. Both native executables also passed locally against a
 separately built Linux release cdylib instrumented with nightly Rust
 `-Zsanitizer=address`. GCC/G++ 14.2.0 provided ASan and UBSan for the hosts.
 The nightly Miri strict-provenance run of the Rust adapter's reentrant
-callback test passed. The full workspace Miri attempt under default
-isolation reached the filesystem suite and stopped at its unsupported
-`mkdir` operation. Native sanitizers were exercised on Linux.
+callback test passed, and Miri passed all 11 regular Rust embedding tests
+with the timing probe ignored. The wider workspace Miri attempt under
+default isolation stopped at the filesystem suite's unsupported `mkdir`
+operation. Native sanitizers were exercised on Linux.
 
 ### Embedding measurements
 
@@ -361,9 +362,12 @@ or guest trap with an intact heap leaves earlier mutations and host effects
 in place. No guest or native
 callback executes during cleanup.
 
-The code-bearing commit passed the hosted native matrix. Independent
-review of the safe core, unsafe boundary, C header and final-head evidence
-remains required. M3 remains open.
+The code-bearing commit and the documentation follow-up `91aeb23` passed
+the hosted native matrix. Watch the [draft PR checks](https://github.com/m1nsook/Blackwall/pull/20/checks)
+for the follow-up coverage of the native registry capacity, bounded
+diagnostics and mutation before instruction-budget exhaustion.
+Independent review of the safe core, unsafe boundary, C header and
+final-head evidence remains required. M3 remains open.
 
 ### Next milestone
 

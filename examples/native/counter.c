@@ -82,6 +82,13 @@ static bw_status BW_CALL add(bw_context context, void *user_data,
         *result = counter->owner;
         return BW_OK;
     }
+    if (counter->behavior == 4) {
+        uint8_t long_error[4097];
+        memset(long_error, 'a', sizeof(long_error));
+        CHECK(bw_context_error(context, long_error, sizeof(long_error)) == BW_INPUT);
+        CHECK(bw_context_error(context, long_error, sizeof(long_error) - 1) == BW_OK);
+        return BW_HOST;
+    }
     counter->amount += amount;
     return bw_value_scalar(context, BW_INT64, counter->amount, result);
 }
@@ -272,6 +279,9 @@ int main(int argc, char **argv) {
     CHECK(bw_invoke(runtime, update, values, 3, &result) == BW_HOST && result == 0);
     counter.behavior = 3;
     CHECK(bw_invoke(runtime, update, values, 3, &result) == BW_HOST && result == 0);
+    counter.behavior = 4;
+    CHECK(bw_invoke(runtime, update, values, 3, &result) == BW_HOST && result == 0);
+    CHECK(bw_diagnostic_copy(NULL, 0, &arity) == BW_OK && arity == 4096);
     counter.behavior = 0;
 
     if (argc == 2 && strcmp(argv[1], "--benchmark") == 0) {

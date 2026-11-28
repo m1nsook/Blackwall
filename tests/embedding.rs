@@ -121,13 +121,14 @@ fn roots_preserve_cycles_and_mutations_across_traps() {
         pub fn mutate(value: Node?) {
             let node = unwrap(value)
             node.count = 33
-            let boom = 1 / 0
+            while true {}
         }
         pub fn observe(value: Node?) -> Int { return unwrap(unwrap(value).next).count }
     ",
     );
     let mut limits = SessionLimits::default();
     limits.vm.gc_interval = 1;
+    limits.vm.instructions = 128;
     let mut session = Session::new(program.clone(), vec![], limits).unwrap();
     let first = session
         .invoke_export(&export(&program, "create").identity, &[], None)
@@ -147,6 +148,7 @@ fn roots_preserve_cycles_and_mutations_across_traps() {
         .invoke_export(&export(&program, "mutate").identity, &[value], None)
         .unwrap_err();
     assert_eq!(error.category, Category::Trap);
+    assert!(error.message.contains("instruction budget"));
     assert_eq!(session.state(), State::Ready);
     let result = session
         .invoke_export(&export(&program, "observe").identity, &[value], None)
