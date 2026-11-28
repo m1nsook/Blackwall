@@ -22,7 +22,7 @@ Record source versions, exact references, limitations and applicability in each 
 | ID | Research question | Evidence required |
 | --- | --- | --- |
 | BW-R001 | Minimal static type model | Accepted and rejected example programs; rules for conversions, initialization and failure |
-| BW-R002 | Implementation language | Comparable build, diagnostic, distribution and FFI experiments; dependency and maintenance comparison |
+| BW-R002 | Validate selected Rust implementation stack | Build, diagnostic, distribution and FFI experiments; revisit alternatives if constraints are not met |
 | BW-R003 | Stack VM | Small equivalent programs; correctness, dispatch costs and code complexity |
 | BW-R004 | Register VM | Same workloads and measures as BW-R003 |
 | BW-R005 | WebAssembly backend | Equivalent workload, footprint, host-call latency and interruption behavior |
