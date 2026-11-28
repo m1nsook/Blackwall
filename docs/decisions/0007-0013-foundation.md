@@ -37,7 +37,7 @@ Default deny ambient capabilities in the runtime. A standalone CLI may deliberat
 
 ## ADR-0013 — Modules and packages
 
-Defer module syntax and package resolution until single-file execution is correct. Initial packages should be local and deterministic; explicit imports, package manifests and lockfiles are future direction. Keep host capability and module loading policy separate from syntax. Resolve declared dependencies without implicit network access at runtime; validate normalized paths and disallow traversal outside the configured package root. Public registry, remote resolution, version solver and package signing are distinct later decisions. Cargo's resolver illustrates version and lockfile complexity; do not copy its policy without need. Validate local reproducible builds, import cycles, conflicting names and offline behavior when implemented.
+With the M1 single-file slice merged, the planned [M2 module contract](../specification/modules-m2.md) and [local package contract](../implementation/packages-m2.md) refine this decision: explicit imports and visibility, local manifests, exact-version path dependencies and deterministic content locks. Implementation validation remains pending. Keep host capability and module loading policy separate from syntax. Resolve declared dependencies without implicit network access at runtime; validate normalized paths and disallow traversal outside the configured package root. Public registry, remote resolution, version solver and package signing are distinct later decisions. Cargo's resolver illustrates version and lockfile complexity; do not copy its policy without need. Validate local reproducible builds, import cycles, conflicting names and offline behavior when implemented.
 
 ## References and limits
 

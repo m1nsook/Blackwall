@@ -53,7 +53,7 @@ guest allocations and instruction dispatch. Blocking host output and process OOM
 remain outside the VM's control. Backend benchmarking, tracing collection and
 native host integration remain future work.
 
-## Active milestone M1 — language expansion and managed heap
+## M1 — language expansion and managed heap (completed)
 
 M0 is merged (PR #11). Final head 44b375d passed all three hosted conformance jobs: https://github.com/m1nsook/Blackwall/actions/runs/46160895164. M1 is a single integrated implementation milestone, not a production release.
 
@@ -65,8 +65,8 @@ Read the [language specification](docs/specification/language-m1.md), [heap cont
 - [x] Intern structural types and implement optionals, arrays and nominal structs/enums.
 - [x] Integrate the managed heap, precise bounded tracing and allocation accounting.
 - [x] Add heap stress, reachability oracle, limit-boundary and aggregate conformance cases.
-- [ ] Verify the full M1 example and three-platform CI at the reviewed M1 head.
-- [ ] Record collector measurements and reviewed completion.
+- [x] Verify the full M1 example and three-platform CI at the reviewed M1 head.
+- [x] Record collector measurements and reviewed completion.
 
 ### Scalar implementation evidence
 
@@ -148,10 +148,23 @@ harness effects included in process RSS.
 Implementation commit `05eaca3` passed Linux, macOS and Windows in
 [Rust run 46165385563](https://github.com/m1nsook/Blackwall/actions/runs/46165385563)
 and [wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46165385506).
-See the [PR checks](https://github.com/m1nsook/Blackwall/pull/16/checks) for the
-current head. Independent review of the integrated change is outstanding.
-M1 remains open.
+Final reviewed head 506d685d3165364f40b0e971ed1ff5ed537fa4e2 passed all three Rust jobs in [run 46165532589](https://github.com/m1nsook/Blackwall/actions/runs/46165532589) and [wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46165532596). Independent review verified the hosted checks and Linux logs (49 passed per profile; one ignored exploratory probe), inspected the integrated compiler, verifier, VM and tracing heap, and confirmed the previous interpolation accounting finding was addressed. No independent local rebuild was performed. The [reviewed PR #16](https://github.com/m1nsook/Blackwall/pull/16) was merged at 126b2183d14c25f86569d66edab177a03d746cb3. M1 is complete for the experimental slice; synthetic GC results are not application frame-time guarantees, and compiler resource usage, output/comparison cost and broader fuzzing still require evaluation before untrusted deployment.
+
+## Active milestone M2 — modules and local packages
+
+Read the [module specification](docs/specification/modules-m2.md), [package and lockfile contract](docs/implementation/packages-m2.md), and [acceptance gates](docs/implementation/m2-acceptance.md). The contracts specify initial delegated engineering decisions subject to implementation evidence.
+
+- [ ] Baseline M1 and establish source graph/provider, source IDs and cross-file diagnostic provenance.
+- [ ] Implement module syntax, visibility, qualified resolution and canonical type identity.
+- [ ] Resolve bounded offline dependency graphs and enforce portable path policy.
+- [ ] Implement deterministic lockfiles and project CLI, library verification, bundled standard-library seed.
+- [ ] Extend compiler, verifier and VM conformance across source units while retaining M1 behavior.
+- [ ] Verify relocation, stale-lock rejection, failure atomicity, path limits and adversarial graph cases.
+- [ ] Run debug/release, exact examples, formatting, Clippy, three-platform CI and Wiki validation at the reviewed head.
+- [ ] Document dependency review, verified results, remaining limitations and independent review.
+
+No M2 production implementation or test results exist yet. Use the configured Codex environment for implementation.
 
 ### Next milestones
 
-M2 adds modules and local packages. M3 validates embedding through an independent native host. M4 covers tooling, distribution and stabilization. SDK work belongs in a separate repository.
+M3 validates native embedding through an independent host. M4 covers tooling, distribution and stabilization. SDK work belongs in a separate repository.
