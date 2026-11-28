@@ -22,7 +22,7 @@ Exit: Enough evidence to select an initial implementation architecture, with unr
 
 ## Phase 2 — First executable vertical slice (2027 target)
 
-Proposed minimum: accept a .bw file; parse and check a small program; execute functions, variables, arithmetic and control flow; report invalid programs with source locations; run conformance tests. Rust is the selected compiler implementation language; the execution route remains open.
+Proposed minimum: accept a .bw file; parse and check a small program; execute functions, variables, arithmetic and control flow; report invalid programs with source locations; run conformance tests. Rust is the selected implementation language; the first execution route is a stack-oriented bytecode interpreter, subject to experimental validation.
 
 Exit: A reproducible standalone demonstration on at least one supported host, with a documented route to cross-platform operation.
 
