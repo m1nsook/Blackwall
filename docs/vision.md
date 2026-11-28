@@ -30,7 +30,7 @@ This is a hypothesis to validate against existing languages, particularly Lua, L
 
 ## Non-goals for the first operational milestone
 
-A production-ready SDK, public package registry, optimizing JIT, complete debugger, self-hosting compiler and exhaustive standard library are not prerequisites. Rust is selected as the primary implementation language (see ADR-0003). The initial execution model is a stack-oriented bytecode interpreter (ADR-0004); experimental validation, memory strategy and syntax beyond the established file extension remain open.
+A production-ready SDK, public package registry, optimizing JIT, complete debugger, self-hosting compiler and exhaustive standard library are not prerequisites. Rust is selected as the primary implementation language (see ADR-0003). The initial execution model is a stack-oriented bytecode interpreter (ADR-0004); automatic ordinary memory management is selected (ADR-0006). Collector validation, resource contracts and detailed syntax remain open.
 
 ## Historical foundation
 

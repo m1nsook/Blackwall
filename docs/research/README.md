@@ -38,6 +38,8 @@ The initial execution selection and shared comparison protocol are documented in
 
 The initial type-system selection is in [ADR-0005](../decisions/0005-type-system.md), with planned positive and negative conformance cases in the [initial language slice](../specification/initial-language.md).
 
+The memory strategy and its staged validation protocol are documented in [ADR-0006](../decisions/0006-memory-management.md) and [memory management research](memory-management.md).
+
 ## Method
 
 Start with comparable workloads and define thresholds before running benchmarks. Record source revision, platform, toolchain, command, test data, results and limitations. Use negative tests, conformance tests and fuzzing when applicable. Compare implementation complexity and maintenance burden as well as performance.
