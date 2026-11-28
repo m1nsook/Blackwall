@@ -8,6 +8,10 @@ Blackwall is an independent, general-purpose, cross-platform programming languag
 
 Blackwall must not depend on any specific application, game, existing mod framework or source language for its semantics. The Cyberpunk 2077 SDK is a separate future repository and consumer of Blackwall's public integration interfaces.
 
+## Developer experience requirements
+
+The owner prioritizes an intelligent, easy-to-use language. Prefer readable code, useful inference, predictable defaults, low configuration burden, integrated tooling and actionable diagnostics. Avoid transferring unnecessary implementation complexity to users. Convenience must not conceal unsafe operations or surprising semantics. Evaluate usability with representative programs and diagnostic examples rather than syntax aesthetics alone.
+
 ## Proposed identity
 
 Blackwall should investigate reliable, readable programming with first-class native application embedding. Its initial audience may include application extension authors, developers building plugin systems and general-purpose utility developers. Embeddability is a candidate specialization, not a restriction on where programs may run.
@@ -34,4 +38,4 @@ The original specification compiled a shared typed source into REDscript and Lua
 
 ## Decision authority
 
-The project owner approves significant architectural choices. Drafts and research findings do not become accepted decisions automatically. Experimental code should be isolated from production work until the evidence is reviewed.
+The project owner sets product goals and delegates technical design decisions to the AI-assisted engineering process. Routine architectural choices do not require individual owner approval; document the alternatives, evidence, rationale and consequences in ADRs. Escalate changes to product scope, licensing, release commitments or material trade-offs in developer experience to the owner. The owner retains final authority and may revise any decision. Drafts and research findings do not become accepted automatically. Experimental code remains isolated until evidence is reviewed.
