@@ -10,7 +10,14 @@ Blackwall is an independent, general-purpose programming language and toolchain 
 
 ## Scope
 
-Part I establishes the language, compiler, execution model, standard library and interoperability foundation. Part II develops a standalone SDK for Cyberpunk 2077 as the first major application. Game-specific functionality belongs to the SDK, not the core language.
+This repository establishes the language, compiler, execution model, standard library, tooling and general-purpose interoperability foundation. The planned Cyberpunk 2077 SDK will be developed in a separate repository as the first major integration. Game-specific functionality and dependencies do not belong here.
+
+## Project documents
+
+- [Language design charter](docs/vision.md)
+- [Development roadmap](docs/roadmap.md)
+- [Architecture decisions](docs/decisions/README.md)
+- [Research and feasibility plan](docs/research/README.md)
 
 ## Development principles
 
