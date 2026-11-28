@@ -3,12 +3,24 @@ use crate::{Category, Error, Span};
 const MAX_TOKENS: usize = 100_000;
 const MAX_DEPTH: usize = 128;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum Type {
     Int,
+    Int8,
+    Int16,
+    Int32,
+    UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
+    Float,
+    Float32,
     Bool,
     String,
     Unit,
+    Structural(usize),
+    Record(usize),
+    Enum(usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,11 +39,21 @@ pub(crate) enum Op {
     Or,
     Not,
     Neg,
+    Coalesce,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Kind {
     Fn,
+    Struct,
+    Enum,
+    New,
+    Null,
+    LBracket,
+    RBracket,
+    Dot,
+    Question,
+    Coalesce,
     Let,
     Var,
     If,
@@ -42,7 +64,9 @@ enum Kind {
     False,
     Name,
     Integer,
+    Float,
     String,
+    Interpolation,
     LParen,
     RParen,
     LBrace,
@@ -113,7 +137,9 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                 }
                 continue;
             }
-            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+            b'a'..=b'z' | b'A'..=b'Z' | b'_'
+                if byte != b'f' || bytes.get(cursor) != Some(&b'"') =>
+            {
                 while bytes
                     .get(cursor)
                     .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
@@ -122,6 +148,10 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                 }
                 match &source[start..cursor] {
                     "fn" => Kind::Fn,
+                    "struct" => Kind::Struct,
+                    "enum" => Kind::Enum,
+                    "new" => Kind::New,
+                    "null" => Kind::Null,
                     "let" => Kind::Let,
                     "var" => Kind::Var,
                     "if" => Kind::If,
@@ -137,9 +167,40 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                 while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
                     cursor += 1;
                 }
-                Kind::Integer
+                let mut kind = Kind::Integer;
+                if bytes.get(cursor) == Some(&b'.')
+                    && bytes.get(cursor + 1).is_some_and(u8::is_ascii_digit)
+                {
+                    kind = Kind::Float;
+                    cursor += 1;
+                    while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
+                        cursor += 1;
+                    }
+                }
+                if matches!(bytes.get(cursor), Some(b'e' | b'E')) {
+                    kind = Kind::Float;
+                    cursor += 1;
+                    if matches!(bytes.get(cursor), Some(b'+' | b'-')) {
+                        cursor += 1;
+                    }
+                    let exponent = cursor;
+                    while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
+                        cursor += 1;
+                    }
+                    if exponent == cursor {
+                        return Err(error(
+                            Span { start, end: cursor },
+                            "expected exponent digits",
+                        ));
+                    }
+                }
+                kind
             }
-            b'"' => {
+            b'"' | b'f' => {
+                let interpolated = byte == b'f';
+                if interpolated {
+                    cursor += 1;
+                }
                 loop {
                     match bytes.get(cursor) {
                         Some(b'"') => {
@@ -167,9 +228,13 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                         Some(_) => cursor += 1,
                     }
                 }
-                Kind::String
+                if interpolated {
+                    Kind::Interpolation
+                } else {
+                    Kind::String
+                }
             }
-            b'(' => {
+            b'(' | b'[' => {
                 parens += 1;
                 if parens > MAX_DEPTH {
                     return Err(error(
@@ -177,15 +242,29 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                         "syntax nesting limit exceeded",
                     ));
                 }
-                Kind::LParen
+                if byte == b'(' {
+                    Kind::LParen
+                } else {
+                    Kind::LBracket
+                }
             }
-            b')' => {
+            b')' | b']' => {
                 parens = parens.saturating_sub(1);
-                Kind::RParen
+                if byte == b')' {
+                    Kind::RParen
+                } else {
+                    Kind::RBracket
+                }
             }
             b'{' => Kind::LBrace,
             b'}' => Kind::RBrace,
             b':' => Kind::Colon,
+            b'.' => Kind::Dot,
+            b'?' if bytes.get(cursor) == Some(&b'?') => {
+                cursor += 1;
+                Kind::Coalesce
+            }
+            b'?' => Kind::Question,
             b',' => Kind::Comma,
             b';' => Kind::Sep,
             b'+' => Kind::Plus,
@@ -242,10 +321,26 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
 pub(crate) type Name<'a> = (&'a str, Span);
 pub(crate) type Block<'a> = Vec<Stmt<'a>>;
 
+pub(crate) struct TypeSyntax<'a> {
+    pub name: Name<'a>,
+    pub element: Option<Box<TypeSyntax<'a>>>,
+    pub optional: bool,
+}
+
+pub(crate) struct Ast<'a> {
+    pub functions: Vec<Function<'a>>,
+    pub nominals: Vec<(Name<'a>, Nominal<'a>)>,
+}
+
+pub(crate) enum Nominal<'a> {
+    Record(Vec<(Name<'a>, bool, TypeSyntax<'a>)>),
+    Enum(Vec<Name<'a>>),
+}
+
 pub(crate) struct Function<'a> {
     pub name: Name<'a>,
-    pub params: Vec<(Name<'a>, Type)>,
-    pub result: Type,
+    pub params: Vec<(Name<'a>, TypeSyntax<'a>)>,
+    pub result: Option<TypeSyntax<'a>>,
     pub body: Block<'a>,
     pub end: Span,
 }
@@ -256,8 +351,8 @@ pub(crate) struct Stmt<'a> {
 }
 
 pub(crate) enum Statement<'a> {
-    Bind(Name<'a>, bool, Option<Type>, Expr<'a>),
-    Assign(Name<'a>, Expr<'a>),
+    Bind(Name<'a>, bool, Option<TypeSyntax<'a>>, Expr<'a>),
+    Assign(Expr<'a>, Expr<'a>),
     Return(Option<Expr<'a>>),
     Call(Expr<'a>),
     If(Expr<'a>, Block<'a>, Block<'a>),
@@ -272,9 +367,16 @@ pub(crate) struct Expr<'a> {
 }
 
 pub(crate) enum Expression<'a> {
+    Null,
+    Array(Vec<Expr<'a>>),
+    Index(Box<Expr<'a>>, Box<Expr<'a>>),
+    Member(Box<Expr<'a>>, Name<'a>),
+    New(Name<'a>, Vec<(Name<'a>, Expr<'a>)>),
     Int(&'a str),
+    Float(&'a str),
     Bool(bool),
     String(String),
+    Interpolation(Vec<Fragment<'a>>),
     Local(Name<'a>),
     Call(Name<'a>, Vec<Expr<'a>>),
     Group(Box<Expr<'a>>),
@@ -282,18 +384,29 @@ pub(crate) enum Expression<'a> {
     Binary(Op, Box<Expr<'a>>, Box<Expr<'a>>),
 }
 
-pub(crate) fn parse(source: &str) -> Result<Vec<Function<'_>>, Error> {
+pub(crate) enum Fragment<'a> {
+    Text(String),
+    Binding(Name<'a>),
+}
+
+pub(crate) fn parse(source: &str) -> Result<Ast<'_>, Error> {
     let mut parser = Parser {
         tokens: lex(source)?,
         cursor: 0,
     };
-    let mut functions = Vec::new();
+    let mut ast = Ast {
+        functions: Vec::new(),
+        nominals: Vec::new(),
+    };
     parser.separators();
     while !parser.at(Kind::Eof) {
-        functions.push(parser.function()?);
+        match parser.current().kind {
+            Kind::Struct | Kind::Enum => ast.nominals.push(parser.nominal()?),
+            _ => ast.functions.push(parser.function()?),
+        }
         parser.separators();
     }
-    Ok(functions)
+    Ok(ast)
 }
 
 struct Parser<'a> {
@@ -325,16 +438,82 @@ impl<'a> Parser<'a> {
         let token = self.expect(Kind::Name, "an identifier")?;
         Ok((token.text, token.span))
     }
-    fn ty(&mut self) -> Result<Type, Error> {
-        let token = self.expect(Kind::Name, "a type name")?;
-        match token.text {
-            "Int" => Ok(Type::Int),
-            "Bool" => Ok(Type::Bool),
-            "String" => Ok(Type::String),
-            "Unit" => Ok(Type::Unit),
-            _ => Err(error(token.span, "expected Int, Bool, String or Unit")),
+    fn ty(&mut self, depth: usize) -> Result<TypeSyntax<'a>, Error> {
+        self.depth(depth)?;
+        let name = self.name()?;
+        let element = if name.0 == "Array" {
+            self.expect(Kind::Lt, "'<'")?;
+            let element = self.ty(depth + 1)?;
+            if self.at(Kind::Ge) {
+                let token = &mut self.tokens[self.cursor];
+                token.kind = Kind::Assign;
+                token.span.start += 1;
+                token.text = "=";
+            } else {
+                self.expect(Kind::Gt, "'>'")?;
+            }
+            Some(Box::new(element))
+        } else {
+            None
+        };
+        let optional = self.take(Kind::Question);
+        if self.at(Kind::Coalesce) || self.at(Kind::Question) {
+            return Err(error(
+                self.current().span,
+                "nested optionals are not supported",
+            ));
+        }
+        Ok(TypeSyntax {
+            name,
+            element,
+            optional,
+        })
+    }
+
+    fn nominal(&mut self) -> Result<(Name<'a>, Nominal<'a>), Error> {
+        let record = self.take(Kind::Struct);
+        if !record {
+            self.expect(Kind::Enum, "'enum'")?;
+        }
+        let name = self.name()?;
+        self.newlines();
+        self.expect(Kind::LBrace, "'{'")?;
+        self.separators();
+        let mut fields = Vec::new();
+        let mut variants = Vec::new();
+        while !self.take(Kind::RBrace) {
+            if record {
+                let mutable = self.take(Kind::Var);
+                if !mutable {
+                    self.expect(Kind::Let, "'let' or 'var'")?;
+                }
+                let field = self.name()?;
+                self.expect(Kind::Colon, "':'")?;
+                fields.push((field, mutable, self.ty(1)?));
+            } else {
+                variants.push(self.name()?);
+            }
+            self.terminator()?;
+            self.separators();
+        }
+        Ok((
+            name,
+            if record {
+                Nominal::Record(fields)
+            } else {
+                Nominal::Enum(variants)
+            },
+        ))
+    }
+
+    fn terminator(&mut self) -> Result<(), Error> {
+        if self.take(Kind::Sep) || self.take(Kind::Nl) || self.at(Kind::RBrace) {
+            Ok(())
+        } else {
+            Err(error(self.current().span, "expected a newline, ';' or '}'"))
         }
     }
+
     fn newlines(&mut self) {
         while self.take(Kind::Nl) {}
     }
@@ -356,7 +535,7 @@ impl<'a> Parser<'a> {
             loop {
                 let name = self.name()?;
                 self.expect(Kind::Colon, "':'")?;
-                params.push((name, self.ty()?));
+                params.push((name, self.ty(1)?));
                 if !self.take(Kind::Comma) {
                     break;
                 }
@@ -364,9 +543,9 @@ impl<'a> Parser<'a> {
         }
         self.expect(Kind::RParen, "')'")?;
         let result = if self.take(Kind::Arrow) {
-            self.ty()?
+            Some(self.ty(1)?)
         } else {
-            Type::Unit
+            None
         };
         self.newlines();
         let body = self.block(1)?;
@@ -435,7 +614,7 @@ impl<'a> Parser<'a> {
                 self.cursor += 1;
                 let name = self.name()?;
                 let ty = if self.take(Kind::Colon) {
-                    Some(self.ty()?)
+                    Some(self.ty(1)?)
                 } else {
                     None
                 };
@@ -450,19 +629,42 @@ impl<'a> Parser<'a> {
                 };
                 Statement::Return(value)
             }
-            Kind::Name => {
-                let name = self.name()?;
+            Kind::Name
+            | Kind::LParen
+            | Kind::LBracket
+            | Kind::New
+            | Kind::String
+            | Kind::Interpolation
+            | Kind::Integer
+            | Kind::Float
+            | Kind::True
+            | Kind::False
+            | Kind::Null => {
+                // Parse a postfix target or call, without accepting arbitrary
+                // discarded expressions or assignment expressions.
+                let target = self.expr(9, depth)?;
                 if self.take(Kind::Assign) {
-                    Statement::Assign(name, self.expr(1, depth)?)
+                    if !matches!(
+                        target.kind,
+                        Expression::Local(_) | Expression::Index(..) | Expression::Member(..)
+                    ) {
+                        return Err(error(target.span, "invalid assignment target"));
+                    }
+                    Statement::Assign(target, self.expr(1, depth)?)
+                } else if matches!(target.kind, Expression::Call(..)) {
+                    Statement::Call(target)
                 } else {
-                    Statement::Call(self.call(name, depth)?)
+                    let message = if matches!(target.kind, Expression::Local(_)) {
+                        "expected '(' or '='"
+                    } else {
+                        "expected assignment or call"
+                    };
+                    return Err(error(target.span, message));
                 }
             }
             _ => return Err(error(span, "expected a statement or '}'")),
         };
-        if !self.take(Kind::Sep) && !self.take(Kind::Nl) && !self.at(Kind::RBrace) {
-            return Err(error(self.current().span, "expected a newline, ';' or '}'"));
-        }
+        self.terminator()?;
         Ok(Stmt { span, kind })
     }
     fn call(&mut self, name: Name<'a>, depth: usize) -> Result<Expr<'a>, Error> {
@@ -485,8 +687,7 @@ impl<'a> Parser<'a> {
             height,
         })
     }
-    fn expr(&mut self, min: u8, depth: usize) -> Result<Expr<'a>, Error> {
-        self.depth(depth)?;
+    fn prefix(&mut self, depth: usize) -> Result<Expr<'a>, Error> {
         let token = self.current();
         let span = token.span;
         let kind = token.kind;
@@ -494,19 +695,64 @@ impl<'a> Parser<'a> {
         if !matches!(
             kind,
             Kind::Integer
+                | Kind::Float
                 | Kind::True
                 | Kind::False
                 | Kind::String
+                | Kind::Interpolation
                 | Kind::Name
                 | Kind::LParen
                 | Kind::Minus
                 | Kind::Bang
+                | Kind::LBracket
+                | Kind::New
+                | Kind::Null
         ) {
             return Err(error(span, "expected an expression"));
         }
         self.cursor += 1;
-        let mut left = match kind {
+        Ok(match kind {
             Kind::Name if self.at(Kind::LParen) => self.call((value, span), depth)?,
+            Kind::LBracket => {
+                let mut args = Vec::new();
+                if !self.at(Kind::RBracket) {
+                    loop {
+                        args.push(self.expr(1, depth + 1)?);
+                        if !self.take(Kind::Comma) {
+                            break;
+                        }
+                    }
+                }
+                let end = self.expect(Kind::RBracket, "']'")?.span;
+                let height = 1 + args.iter().map(|arg| arg.height).max().unwrap_or(0);
+                Expr {
+                    kind: Expression::Array(args),
+                    span: span.through(end),
+                    height,
+                }
+            }
+            Kind::New => {
+                let name = self.name()?;
+                self.expect(Kind::LParen, "'('")?;
+                let mut args = Vec::new();
+                if !self.at(Kind::RParen) {
+                    loop {
+                        let field = self.name()?;
+                        self.expect(Kind::Colon, "':'")?;
+                        args.push((field, self.expr(1, depth + 1)?));
+                        if !self.take(Kind::Comma) {
+                            break;
+                        }
+                    }
+                }
+                let end = self.expect(Kind::RParen, "')'")?.span;
+                let height = 1 + args.iter().map(|(_, arg)| arg.height).max().unwrap_or(0);
+                Expr {
+                    kind: Expression::New(name, args),
+                    span: span.through(end),
+                    height,
+                }
+            }
             Kind::LParen => {
                 let inner = self.expr(1, depth + 1)?;
                 let end = self.expect(Kind::RParen, "')'")?.span;
@@ -517,7 +763,7 @@ impl<'a> Parser<'a> {
                 }
             }
             Kind::Minus | Kind::Bang => {
-                let inner = self.expr(7, depth + 1)?;
+                let inner = self.expr(8, depth + 1)?;
                 let op = if kind == Kind::Minus {
                     Op::Neg
                 } else {
@@ -531,9 +777,12 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let kind = match kind {
+                    Kind::Null => Expression::Null,
                     Kind::Integer => Expression::Int(value),
+                    Kind::Float => Expression::Float(value),
                     Kind::True | Kind::False => Expression::Bool(kind == Kind::True),
                     Kind::String => Expression::String(decode(value)),
+                    Kind::Interpolation => Expression::Interpolation(interpolation(value, span)?),
                     _ => Expression::Local((value, span)),
                 };
                 Expr {
@@ -542,13 +791,44 @@ impl<'a> Parser<'a> {
                     height: 1,
                 }
             }
-        };
+        })
+    }
+    fn expr(&mut self, min: u8, depth: usize) -> Result<Expr<'a>, Error> {
+        self.depth(depth)?;
+        let mut left = self.prefix(depth)?;
+        self.depth(depth + left.height - 1)?;
+        loop {
+            let left_height = left.height;
+            let left_span = left.span;
+            if self.take(Kind::LBracket) {
+                let index = self.expr(1, depth + 1)?;
+                let end = self.expect(Kind::RBracket, "']'")?.span;
+                let height = 1 + left_height.max(index.height);
+                self.depth(depth + height - 1)?;
+                left = Expr {
+                    kind: Expression::Index(Box::new(left), Box::new(index)),
+                    span: left_span.through(end),
+                    height,
+                };
+            } else if self.take(Kind::Dot) {
+                let name = self.name()?;
+                let height = left_height + 1;
+                self.depth(depth + height - 1)?;
+                left = Expr {
+                    kind: Expression::Member(Box::new(left), name),
+                    span: left_span.through(name.1),
+                    height,
+                };
+            } else {
+                break;
+            }
+        }
         while let Some((precedence, op)) = binary(self.current().kind) {
             if precedence < min {
                 break;
             }
             self.cursor += 1;
-            let right = self.expr(precedence + 1, depth + 1)?;
+            let right = self.expr(precedence + u8::from(op != Op::Coalesce), depth + 1)?;
             let height = 1 + left.height.max(right.height);
             self.depth(depth + height - 1)?;
             left = Expr {
@@ -563,18 +843,19 @@ impl<'a> Parser<'a> {
 
 fn binary(kind: Kind) -> Option<(u8, Op)> {
     Some(match kind {
-        Kind::Or => (1, Op::Or),
-        Kind::And => (2, Op::And),
-        Kind::Eq => (3, Op::Eq),
-        Kind::Ne => (3, Op::Ne),
-        Kind::Lt => (4, Op::Lt),
-        Kind::Le => (4, Op::Le),
-        Kind::Gt => (4, Op::Gt),
-        Kind::Ge => (4, Op::Ge),
-        Kind::Plus => (5, Op::Add),
-        Kind::Minus => (5, Op::Sub),
-        Kind::Star => (6, Op::Mul),
-        Kind::Slash => (6, Op::Div),
+        Kind::Coalesce => (1, Op::Coalesce),
+        Kind::Or => (2, Op::Or),
+        Kind::And => (3, Op::And),
+        Kind::Eq => (4, Op::Eq),
+        Kind::Ne => (4, Op::Ne),
+        Kind::Lt => (5, Op::Lt),
+        Kind::Le => (5, Op::Le),
+        Kind::Gt => (5, Op::Gt),
+        Kind::Ge => (5, Op::Ge),
+        Kind::Plus => (6, Op::Add),
+        Kind::Minus => (6, Op::Sub),
+        Kind::Star => (7, Op::Mul),
+        Kind::Slash => (7, Op::Div),
         _ => return None,
     })
 }
@@ -584,15 +865,80 @@ fn decode(text: &str) -> String {
     let mut chars = text[1..text.len() - 1].chars();
     while let Some(ch) = chars.next() {
         result.push(if ch == '\\' {
-            match chars.next().expect("lexer checks escapes") {
-                'n' => '\n',
-                'r' => '\r',
-                't' => '\t',
-                escaped => escaped,
-            }
+            decode_escape(chars.next().expect("lexer checks escapes"))
         } else {
             ch
         });
     }
     result
+}
+
+fn interpolation(token: &str, span: Span) -> Result<Vec<Fragment<'_>>, Error> {
+    let text = &token[2..token.len() - 1];
+    let mut fragments = Vec::new();
+    let mut pending = String::new();
+    let mut chars = text.char_indices().peekable();
+    while let Some((index, ch)) = chars.next() {
+        let start = span.start + 2 + index;
+        let brace = Span {
+            start,
+            end: start + 1,
+        };
+        match ch {
+            '\\' => {
+                let (_, escaped) = chars.next().expect("lexer checks escapes");
+                pending.push(decode_escape(escaped));
+            }
+            '{' | '}' if chars.peek().is_some_and(|&(_, next)| next == ch) => {
+                chars.next();
+                pending.push(ch);
+            }
+            '{' => {
+                let name_start = index + 1;
+                let Some((_, first)) = chars.next() else {
+                    return Err(error(brace, "unterminated interpolation placeholder"));
+                };
+                if !(first.is_ascii_alphabetic() || first == '_') {
+                    return Err(error(
+                        brace,
+                        "expected an identifier in interpolation placeholder",
+                    ));
+                }
+                while chars
+                    .peek()
+                    .is_some_and(|&(_, ch)| ch.is_ascii_alphanumeric() || ch == '_')
+                {
+                    chars.next();
+                }
+                let Some((end, '}')) = chars.next() else {
+                    return Err(error(brace, "expected '}' after interpolation identifier"));
+                };
+                if !pending.is_empty() {
+                    fragments.push(Fragment::Text(std::mem::take(&mut pending)));
+                }
+                fragments.push(Fragment::Binding((
+                    &text[name_start..end],
+                    Span {
+                        start: start + 1,
+                        end: span.start + 2 + end,
+                    },
+                )));
+            }
+            '}' => return Err(error(brace, "unmatched '}' in interpolation")),
+            ch => pending.push(ch),
+        }
+    }
+    if !pending.is_empty() {
+        fragments.push(Fragment::Text(pending));
+    }
+    Ok(fragments)
+}
+
+fn decode_escape(escaped: char) -> char {
+    match escaped {
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        escaped => escaped,
+    }
 }

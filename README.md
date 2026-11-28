@@ -31,6 +31,12 @@ Blackwall
 ```
 
 To put `bwc` on your Cargo bin path, run `cargo install --locked --path .`.
+The full M1 example runs with
+`cargo run --locked --release --bin bwc -- run examples/m1.bw`.
+It demonstrates arrays, records, enums, optionals and a collectible reference cycle.
+The M1 scalar example runs with
+`cargo run --locked --release --bin bwc -- run examples/m1-scalars.bw`.
+It demonstrates contextual numeric literals, checked conversion and interpolation.
 See the [grammar](docs/specification/grammar-v0.md) for supported constructs and
 the [implementation contract](docs/implementation/first-executable.md) for
 diagnostics, exit codes and execution limits.
@@ -67,7 +73,7 @@ Use issues to track research questions, architectural decisions, implementation 
 
 ## Status
 
-M0 implements the first executable language slice. M1 language expansion and managed heap are specified, not yet implemented. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
+M0 implements the first executable language slice. M1 implements scalar types, interpolation, optionals, arrays, nominal structs and enums, and tracing collection. Acceptance and review status are tracked in the plan. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
 
 ## License
 

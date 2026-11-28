@@ -62,3 +62,25 @@ Run the [local checks](../../CONTRIBUTING.md#local-checks) and distinguish local
 ## Exit gate
 
 Source-to-execution and all specified semantic negative cases work, diagnostics are usable, guest resource limits are exercised, and applicable checks pass. Explain deviations or missing validation in the PR. Publish no stable API or 1.0 promise. Follow with collections/heap, modules and host integration only once this slice is correct.
+
+
+## M1 scalar diagnostic extension
+
+The Rust `compile` entry point still returns the first error. The CLI and
+`compile_diagnostics` report up to 100 independent errors. Lexing and parsing
+report one fatal error. Semantic diagnostics report declaration errors first;
+if the declaration pass succeeds, analysis reports up to one error per function
+body. The CLI retains the existing exit codes and prints category codes BW001
+(input), BW002 (syntax), BW003 (semantic), BW004 (trap), BW005 (host) and BW006
+(internal) for structured diagnostics.
+
+Excerpts use UTF-8 byte offsets from spans and count Unicode scalar values for
+columns and carets. They preserve tabs, clip long lines around the primary span
+and replace non-tab control characters. Terminal display width can differ for
+combining characters or wide glyphs. Invalid UTF-8 spans get a location when
+available.
+
+Interpolation evaluates identifier loads in source order. The VM measures the
+output and charges its full size before a single exact reservation. Generated
+text uses the [M1 managed heap](managed-heap-m1.md). Immutable program string
+constants remain in verified bytecode.

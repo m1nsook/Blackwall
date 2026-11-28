@@ -59,15 +59,98 @@ M0 is merged (PR #11). Final head 44b375d passed all three hosted conformance jo
 
 Read the [language specification](docs/specification/language-m1.md), [heap contract](docs/implementation/managed-heap-m1.md), and [acceptance gates](docs/implementation/m1-acceptance.md). These contracts are initial engineering selections; validate and document any necessary corrections before departing from them.
 
-- [ ] Baseline M0 and inspect current frontend/runtime.
-- [ ] Extend canonical types, numeric literals, conversions, grammar and HIR.
-- [ ] Implement optionals, arrays, nominal structs/enums and interpolation.
-- [ ] Extend bytecode verifier and integrate bounded managed heap with precise tracing.
-- [ ] Add diagnostics, stress GC and deterministic adversarial/conformance tests.
-- [ ] Verify debug/release, exact example output, formatting, Clippy and three-platform CI.
-- [ ] Record exploratory collector measurements, documented limitations and reviewed completion.
+- [x] Baseline M0 and inspect the frontend, verifier and runtime.
+- [x] Implement canonical scalar aliases, contextual numeric literals, checked conversions and interpolation through verified bytecode.
+- [x] Add category codes, bounded independent diagnostic reporting and CLI excerpts.
+- [x] Intern structural types and implement optionals, arrays and nominal structs/enums.
+- [x] Integrate the managed heap, precise bounded tracing and allocation accounting.
+- [x] Add heap stress, reachability oracle, limit-boundary and aggregate conformance cases.
+- [ ] Verify the full M1 example and three-platform CI at the reviewed M1 head.
+- [ ] Record collector measurements and reviewed completion.
 
-No M1 Rust implementation, tests or benchmarks exist yet. The design is ready for implementation after this batch is merged. Use Codex's configured Rust environment to execute and verify it.
+### Scalar implementation evidence
+
+Rust 1.100.1 on `x86_64-unknown-linux-gnu`. Clean baseline
+`de04bbf` passed all 19 tests with `cargo test --locked`.
+
+| Command | Observed result |
+| --- | --- |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo clippy --locked --all-targets -- -D warnings` | Passed |
+| `cargo test --locked` | 30 passed |
+| `cargo test --locked --release` | 30 passed |
+| `cargo run --locked --release --bin bwc -- run examples/hello.bw` | Exit 0; exact output `Blackwall\n3\n` |
+| `cargo run --locked --release --bin bwc -- run examples/m1-scalars.bw` | Exit 0; exact output `Count: 4\n1.6\n` |
+| `node --test scripts/build-wiki.test.cjs` | 2 passed |
+| `node scripts/build-wiki.cjs <new-output-dir>` | Generated 20 wiki files |
+
+The scalar tests exercise all integer widths, float precision and nonfinite
+failures, exclusive signed and unsigned 64-bit conversion limits, malformed
+bytecode operands, interpolation, and bounded generated inputs. Compiler
+spellings of scalar aliases resolve to the same internal type. The existing
+VM has no cyclic guest object representation.
+
+A fresh export of scalar implementation commit `1f5f257` also passed
+formatting, Clippy and both 30-test profiles. Hosted conformance for that
+commit passed on Linux, macOS and Windows in [Rust run 46163284349](https://github.com/m1nsook/Blackwall/actions/runs/46163284349).
+The [wiki validation job](https://github.com/m1nsook/Blackwall/actions/runs/46163284387)
+passed. [Draft PR #16](https://github.com/m1nsook/Blackwall/pull/16) received an
+independent scalar review at `a9cca93`. The review is interim and applies
+to the scalar checkpoint.
+
+The scalar checkpoint predates the integrated results below.
+
+### Integrated M1 verification
+
+The aggregate implementation uses one canonical structural type table, separate
+nominal identities, and a verified generational-handle heap with precise
+mark/sweep. The independent scalar review's interpolation finding is addressed
+by checked sizing and a single charged reservation. Boundary tests also cover
+concatenation and array growth. Adversarial tests cover deep expressions and
+types, typed joins, foreign and stale handles, interrupted collection and real
+guest record/array cycles. The collector uses non-moving logical handles;
+generations protect slot reuse after reclamation.
+
+#### Local checks
+
+Linux x86-64, Rust 1.100.1. A clean export of `05eaca3` passed both test
+profiles, formatting and Clippy. The follow-up adds a regression case for
+collection under cumulative arena metadata pressure.
+
+| Command | Result with metadata-pressure regression |
+| --- | --- |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo clippy --locked --all-targets -- -D warnings` | Passed |
+| `cargo test --locked` | 49 passed |
+| `cargo test --locked --release` | 49 passed |
+| `cargo run --locked --release --bin bwc -- run examples/hello.bw` | Exact output `Blackwall\n3\n` |
+| `cargo run --locked --release --bin bwc -- run examples/m1.bw` | Exact output `Count: 4\n1\n4\n1.5\nfalse\n` |
+| `node --test scripts/build-wiki.test.cjs` | 2 passed on `05eaca3` |
+| `node scripts/build-wiki.cjs <new-output-dir>` | 20 wiki files generated on `05eaca3` |
+
+The exploratory probe is ignored in the normal profiles and was run separately
+on release commit `05eaca3`. Build it with
+`cargo test --locked --release --lib --no-run --message-format=json` and run
+the reported test binary with
+`--exact vm::heap::tests::collector_probe --ignored --nocapture`.
+On a Linux 6.18.57 x86-64 VM with three vCPUs on an Intel Xeon Platinum
+8573C, one run allocated 204,800 objects and ran 200 sweeps over workloads
+mixing reachable cycles and discarded objects. Total time was 12.63 ms
+(about 16.2 million arena allocations/s including collection). Mean
+collection pause was 19.05 µs and maximum pause was 105.15 µs. Peak accounted
+live bytes were 163,984 and retained arena slot storage was 147,456 bytes.
+The child process peak RSS reported by Python's `resource.getrusage` was
+8,448 KiB. This is one synthetic arena measurement, with allocator and test
+harness effects included in process RSS.
+
+#### Hosted checks and review
+
+Implementation commit `05eaca3` passed Linux, macOS and Windows in
+[Rust run 46165385563](https://github.com/m1nsook/Blackwall/actions/runs/46165385563)
+and [wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46165385506).
+See the [PR checks](https://github.com/m1nsook/Blackwall/pull/16/checks) for the
+current head. Independent review of the integrated change is outstanding.
+M1 remains open.
 
 ### Next milestones
 
