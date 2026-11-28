@@ -21,7 +21,7 @@ This repository establishes the language, compiler, execution model, standard li
 
 ## Development principles
 
-Research before implementation. Document significant architectural decisions and alternatives. Verify assumptions through experiments and automated tests. No implementation language, execution backend or memory model has been selected yet.
+Research before implementation. Document significant architectural decisions and alternatives. Verify assumptions through experiments and automated tests. Rust is selected as the primary implementation language. The execution backend and memory model remain open. See [ADR-0003](docs/decisions/0003-technology-stack.md).
 
 ## Repository workflow
 
