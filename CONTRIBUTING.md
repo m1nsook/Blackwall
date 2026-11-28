@@ -17,11 +17,19 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --release
 cargo run --locked --release --bin bwc -- run examples/hello.bw
+cargo run --locked --release --bin bwc -- run examples/m1-scalars.bw
+cargo run --locked --release --bin bwc -- run examples/m1.bw
+cargo run --locked --release --bin bwc -- check examples/m2-project
+cargo run --locked --release --bin bwc -- run examples/m2-project
+node --test scripts/build-wiki.test.cjs
 ```
 
 The Rust workflow runs these checks on Linux, macOS and Windows. The tests cover
-the example's exact output, diagnostic and exit categories, runtime limits and
-malformed internal bytecode.
+exact example output, diagnostic and exit categories, runtime limits and
+malformed internal bytecode. The project tests regenerate locks in isolated
+temporary directories and cover relocation, stale inputs and failed
+publication. Use `cargo test --locked --test project_cli -- --show-output`
+to inspect filesystem test skips on hosts that restrict symlink creation.
 
 ## Licensing
 

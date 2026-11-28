@@ -2,7 +2,8 @@ use super::*;
 
 fn module(code: Vec<Code>) -> Module {
     Module {
-        entry: 0,
+        entry: Some(0),
+        source_count: 0,
         layouts: Layouts::default(),
         constants: vec![
             Constant::Unit,
@@ -11,6 +12,7 @@ fn module(code: Vec<Code>) -> Module {
         ],
         functions: vec![Function {
             signature: Signature {
+                source: None,
                 name: "main".into(),
                 span: Span::default(),
                 params: vec![],
@@ -67,12 +69,12 @@ fn structural_operands_are_checked_even_after_return() {
 #[test]
 fn validates_entry_signatures_and_locals() {
     let mut test = module(vec![Code::Constant(0), Code::Return]);
-    test.entry = 1;
+    test.entry = Some(1);
     assert!(verify(&test).unwrap_err().message.contains("entry"));
-    test.entry = 0;
+    test.entry = Some(0);
     test.functions[0].signature.params.push(Type::Int);
     assert!(verify(&test).unwrap_err().message.contains("entry"));
-    test.entry = 1;
+    test.entry = Some(1);
     test.functions.push(
         module(vec![Code::Constant(0), Code::Return])
             .functions
@@ -251,6 +253,7 @@ fn aggregate_verifier_rejects_bad_layouts_and_structural_operands() {
         test.layouts.shapes = vec![Shape::Array(Type::Int), Shape::Optional(Type::Int)];
         test.layouts.enums = vec![vec!["Only".into()]];
         test.layouts.records = vec![vec![crate::types::Field {
+            source: None,
             name: "field".into(),
             span: Span::default(),
             ty: Type::Int,
@@ -352,4 +355,40 @@ fn generated_aggregate_branches_require_canonical_join_types() {
             assert!(error.message.contains("incompatible bytecode stacks"));
         }
     }
+}
+
+#[test]
+fn entryless_bytecode_and_source_metadata_are_verified() {
+    let mut test = module(vec![Code::Constant(0), Code::Return]);
+    test.entry = None;
+    test.source_count = 2;
+    test.functions[0].signature.source = Some(crate::SourceId(1));
+    verify(&test).unwrap();
+
+    test.functions[0].signature.source = Some(crate::SourceId(2));
+    assert!(
+        verify(&test)
+            .unwrap_err()
+            .message
+            .contains("function source")
+    );
+    test.functions[0].signature.source = None;
+    assert!(
+        verify(&test)
+            .unwrap_err()
+            .message
+            .contains("function source")
+    );
+
+    test.functions[0].signature.source = Some(crate::SourceId(1));
+    test.functions[0].code[0].0 = Code::Constant(usize::MAX);
+    assert_eq!(verify(&test).unwrap_err().source, Some(crate::SourceId(1)));
+}
+
+#[test]
+fn verifier_work_at_the_exact_boundary() {
+    let mut work = MAX_VERIFIER_WORK;
+    charge(&mut work, MAX_VERIFIER_WORK, Span::default()).unwrap();
+    assert_eq!(work, 0);
+    assert!(charge(&mut work, 1, Span::default()).is_err());
 }

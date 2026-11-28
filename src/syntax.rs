@@ -45,6 +45,9 @@ pub(crate) enum Op {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Kind {
     Fn,
+    Import,
+    As,
+    Pub,
     Struct,
     Enum,
     New,
@@ -72,6 +75,7 @@ enum Kind {
     LBrace,
     RBrace,
     Colon,
+    PathSep,
     Comma,
     Arrow,
     Assign,
@@ -148,6 +152,9 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                 }
                 match &source[start..cursor] {
                     "fn" => Kind::Fn,
+                    "import" => Kind::Import,
+                    "as" => Kind::As,
+                    "pub" => Kind::Pub,
                     "struct" => Kind::Struct,
                     "enum" => Kind::Enum,
                     "new" => Kind::New,
@@ -258,6 +265,10 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
             }
             b'{' => Kind::LBrace,
             b'}' => Kind::RBrace,
+            b':' if bytes.get(cursor) == Some(&b':') => {
+                cursor += 1;
+                Kind::PathSep
+            }
             b':' => Kind::Colon,
             b'.' => Kind::Dot,
             b'?' if bytes.get(cursor) == Some(&b'?') => {
@@ -319,17 +330,39 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
 }
 
 pub(crate) type Name<'a> = (&'a str, Span);
+#[derive(Clone, Copy)]
+pub(crate) struct Reference<'a> {
+    pub alias: Option<Name<'a>>,
+    pub name: Name<'a>,
+}
+
+impl Reference<'_> {
+    fn span(self) -> Span {
+        self.alias
+            .map_or(self.name.1, |alias| alias.1.through(self.name.1))
+    }
+}
+
+pub(crate) struct Import<'a> {
+    pub root: Name<'a>,
+    pub path: Vec<Name<'a>>,
+    pub alias: Name<'a>,
+    pub span: Span,
+}
+
 pub(crate) type Block<'a> = Vec<Stmt<'a>>;
 
 pub(crate) struct TypeSyntax<'a> {
-    pub name: Name<'a>,
+    pub name: Reference<'a>,
     pub element: Option<Box<TypeSyntax<'a>>>,
     pub optional: bool,
 }
 
 pub(crate) struct Ast<'a> {
     pub functions: Vec<Function<'a>>,
-    pub nominals: Vec<(Name<'a>, Nominal<'a>)>,
+    pub nominals: Vec<(Name<'a>, Nominal<'a>, bool)>,
+    pub imports: Vec<Import<'a>>,
+    pub token_count: usize,
 }
 
 pub(crate) enum Nominal<'a> {
@@ -338,6 +371,7 @@ pub(crate) enum Nominal<'a> {
 }
 
 pub(crate) struct Function<'a> {
+    pub public: bool,
     pub name: Name<'a>,
     pub params: Vec<(Name<'a>, TypeSyntax<'a>)>,
     pub result: Option<TypeSyntax<'a>>,
@@ -371,14 +405,15 @@ pub(crate) enum Expression<'a> {
     Array(Vec<Expr<'a>>),
     Index(Box<Expr<'a>>, Box<Expr<'a>>),
     Member(Box<Expr<'a>>, Name<'a>),
-    New(Name<'a>, Vec<(Name<'a>, Expr<'a>)>),
+    New(Reference<'a>, Vec<(Name<'a>, Expr<'a>)>),
     Int(&'a str),
     Float(&'a str),
     Bool(bool),
     String(String),
     Interpolation(Vec<Fragment<'a>>),
     Local(Name<'a>),
-    Call(Name<'a>, Vec<Expr<'a>>),
+    Qualified(Reference<'a>),
+    Call(Reference<'a>, Vec<Expr<'a>>),
     Group(Box<Expr<'a>>),
     Unary(Op, Box<Expr<'a>>),
     Binary(Op, Box<Expr<'a>>, Box<Expr<'a>>),
@@ -397,12 +432,28 @@ pub(crate) fn parse(source: &str) -> Result<Ast<'_>, Error> {
     let mut ast = Ast {
         functions: Vec::new(),
         nominals: Vec::new(),
+        imports: Vec::new(),
+        token_count: parser.tokens.len() - 1,
     };
     parser.separators();
+    while parser.at(Kind::Import) {
+        ast.imports.push(parser.import()?);
+        parser.separators();
+    }
     while !parser.at(Kind::Eof) {
+        if parser.at(Kind::Import) {
+            return Err(error(
+                parser.current().span,
+                "imports must precede declarations",
+            ));
+        }
+        let public = parser.take(Kind::Pub);
         match parser.current().kind {
-            Kind::Struct | Kind::Enum => ast.nominals.push(parser.nominal()?),
-            _ => ast.functions.push(parser.function()?),
+            Kind::Struct | Kind::Enum => {
+                let (name, nominal) = parser.nominal()?;
+                ast.nominals.push((name, nominal, public));
+            }
+            _ => ast.functions.push(parser.function(public)?),
         }
         parser.separators();
     }
@@ -438,10 +489,88 @@ impl<'a> Parser<'a> {
         let token = self.expect(Kind::Name, "an identifier")?;
         Ok((token.text, token.span))
     }
+    fn import(&mut self) -> Result<Import<'a>, Error> {
+        let start = self.expect(Kind::Import, "'import'")?.span;
+        let root = self.name()?;
+        if !matches!(root.0, "self" | "dep" | "std") {
+            return Err(error(root.1, "expected import root self, dep or std"));
+        }
+        let mut path = Vec::new();
+        let mut last_kind = Kind::Name;
+        let max_components = crate::modules::MAX_PATH_COMPONENTS + usize::from(root.0 == "dep");
+        while self.take(Kind::PathSep) {
+            if path.len() == max_components {
+                return Err(error(
+                    self.current().span,
+                    "import path has too many components",
+                ));
+            }
+            let token = self.current();
+            if !token
+                .text
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+                || !token
+                    .text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                return Err(error(token.span, "expected an identifier in import path"));
+            }
+            last_kind = token.kind;
+            path.push((token.text, token.span));
+            self.cursor += 1;
+        }
+        if root.0 != "self" && path.is_empty() {
+            return Err(error(root.1, "expected an import path"));
+        }
+        let alias = if self.take(Kind::As) {
+            self.name()?
+        } else {
+            let alias = path.last().copied().unwrap_or(root);
+            if last_kind != Kind::Name {
+                return Err(error(
+                    alias.1,
+                    "reserved import alias; specify an alias with 'as'",
+                ));
+            }
+            alias
+        };
+        let span = start.through(alias.1);
+        if !self.at(Kind::Eof) && !self.take(Kind::Sep) && !self.take(Kind::Nl) {
+            return Err(error(
+                self.current().span,
+                "expected a newline or ';' after import",
+            ));
+        }
+        Ok(Import {
+            root,
+            path,
+            alias,
+            span,
+        })
+    }
+
+    fn reference(&mut self, first: Name<'a>) -> Result<Reference<'a>, Error> {
+        if self.take(Kind::PathSep) {
+            Ok(Reference {
+                alias: Some(first),
+                name: self.name()?,
+            })
+        } else {
+            Ok(Reference {
+                alias: None,
+                name: first,
+            })
+        }
+    }
+
     fn ty(&mut self, depth: usize) -> Result<TypeSyntax<'a>, Error> {
         self.depth(depth)?;
-        let name = self.name()?;
-        let element = if name.0 == "Array" {
+        let first = self.name()?;
+        let name = self.reference(first)?;
+        let element = if name.alias.is_none() && name.name.0 == "Array" {
             self.expect(Kind::Lt, "'<'")?;
             let element = self.ty(depth + 1)?;
             if self.at(Kind::Ge) {
@@ -526,7 +655,7 @@ impl<'a> Parser<'a> {
         }
         Ok(())
     }
-    fn function(&mut self) -> Result<Function<'a>, Error> {
+    fn function(&mut self, public: bool) -> Result<Function<'a>, Error> {
         self.expect(Kind::Fn, "'fn'")?;
         let name = self.name()?;
         self.expect(Kind::LParen, "'('")?;
@@ -551,6 +680,7 @@ impl<'a> Parser<'a> {
         let body = self.block(1)?;
         let end = self.tokens[self.cursor - 1].span;
         Ok(Function {
+            public,
             name,
             params,
             result,
@@ -667,7 +797,7 @@ impl<'a> Parser<'a> {
         self.terminator()?;
         Ok(Stmt { span, kind })
     }
-    fn call(&mut self, name: Name<'a>, depth: usize) -> Result<Expr<'a>, Error> {
+    fn call(&mut self, name: Reference<'a>, depth: usize) -> Result<Expr<'a>, Error> {
         self.expect(Kind::LParen, "'(' or '='")?;
         let mut args = Vec::new();
         if !self.at(Kind::RParen) {
@@ -683,7 +813,7 @@ impl<'a> Parser<'a> {
         self.depth(depth + height - 1)?;
         Ok(Expr {
             kind: Expression::Call(name, args),
-            span: name.1.through(end),
+            span: name.span().through(end),
             height,
         })
     }
@@ -712,7 +842,22 @@ impl<'a> Parser<'a> {
         }
         self.cursor += 1;
         Ok(match kind {
-            Kind::Name if self.at(Kind::LParen) => self.call((value, span), depth)?,
+            Kind::Name => {
+                let name = self.reference((value, span))?;
+                if self.at(Kind::LParen) {
+                    self.call(name, depth)?
+                } else {
+                    Expr {
+                        kind: if name.alias.is_some() {
+                            Expression::Qualified(name)
+                        } else {
+                            Expression::Local(name.name)
+                        },
+                        span: name.span(),
+                        height: 1,
+                    }
+                }
+            }
             Kind::LBracket => {
                 let mut args = Vec::new();
                 if !self.at(Kind::RBracket) {
@@ -732,7 +877,8 @@ impl<'a> Parser<'a> {
                 }
             }
             Kind::New => {
-                let name = self.name()?;
+                let first = self.name()?;
+                let name = self.reference(first)?;
                 self.expect(Kind::LParen, "'('")?;
                 let mut args = Vec::new();
                 if !self.at(Kind::RParen) {

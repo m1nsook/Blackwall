@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 
 use crate::{
-    Category, Error, Span,
+    Category, Error, SourceId, Span,
+    modules::Unit,
     numeric::Number,
-    syntax::{self, Expression, Name, Op, Statement, Type, TypeSyntax},
+    syntax::{self, Expression, Name, Op, Reference, Statement, Type, TypeSyntax},
     types::{Aggregate, Field, Layouts, Shape, Types},
 };
 
@@ -28,13 +29,14 @@ impl Operator {
 
 pub(crate) struct Hir {
     pub functions: Vec<Function>,
-    pub entry: usize,
+    pub entry: Option<usize>,
     pub layouts: Layouts,
 }
 
 #[derive(Debug)]
 pub(crate) struct Signature {
     pub name: String,
+    pub source: Option<SourceId>,
     pub span: Span,
     pub params: Vec<Type>,
     pub result: Type,
@@ -110,7 +112,7 @@ fn duplicate(name: Name<'_>, previous: Span) -> Error {
     error
 }
 
-fn unreserved(name: Name<'_>) -> Result<(), Error> {
+pub(crate) fn unreserved(name: Name<'_>) -> Result<(), Error> {
     if Type::named(name.0).is_some()
         || matches!(
             name.0,
@@ -122,7 +124,73 @@ fn unreserved(name: Name<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-type NominalNames<'src> = HashMap<&'src str, (Type, Span)>;
+#[derive(Clone, Copy)]
+struct Declaration<T> {
+    value: T,
+    span: Span,
+    public: bool,
+}
+
+#[derive(Default)]
+struct Symbols<'src> {
+    functions: HashMap<&'src str, Declaration<usize>>,
+    nominals: HashMap<&'src str, Declaration<Type>>,
+}
+
+#[derive(Clone, Copy)]
+struct Scope<'a, 'src> {
+    id: usize,
+    units: &'a [Unit<'src>],
+    symbols: &'a [Symbols<'src>],
+    project: bool,
+}
+
+impl<'src> Scope<'_, 'src> {
+    fn source(self, id: usize) -> Option<SourceId> {
+        self.project.then_some(SourceId::from_index(id))
+    }
+
+    fn lookup<T: Copy>(
+        self,
+        reference: Reference<'_>,
+        kind: &str,
+        table: impl for<'a> Fn(&'a Symbols<'src>) -> &'a HashMap<&'src str, Declaration<T>>,
+    ) -> Result<Option<Declaration<T>>, Error> {
+        let target = match reference.alias {
+            Some((alias, span)) => {
+                self.units[self.id]
+                    .aliases
+                    .get(alias)
+                    .ok_or_else(|| semantic(span, format!("unknown import alias '{alias}'")))?
+                    .0
+            }
+            None => self.id,
+        };
+        let (name, span) = reference.name;
+        let declaration = table(&self.symbols[target]).get(name).copied();
+        if reference.alias.is_some()
+            && let Some(declaration) = declaration
+            && !declaration.public
+        {
+            let mut error = semantic(span, format!("{kind} '{name}' is private"));
+            error.related = Some(declaration.span);
+            error.related_source = self.source(target);
+            return Err(error);
+        }
+        Ok(declaration)
+    }
+
+    fn nominal(self, reference: Reference<'_>) -> Result<Option<Declaration<Type>>, Error> {
+        self.lookup(reference, "type", |symbols| &symbols.nominals)
+    }
+
+    fn check_alias(self, name: Name<'_>) -> Result<(), Error> {
+        if let Some(&(_, span)) = self.units[self.id].aliases.get(name.0) {
+            return Err(duplicate(name, span));
+        }
+        Ok(())
+    }
+}
 
 fn intern(types: &mut Types, shape: Shape, span: Span) -> Result<Type, Error> {
     types
@@ -133,16 +201,28 @@ fn intern(types: &mut Types, shape: Shape, span: Span) -> Result<Type, Error> {
 fn resolve(
     ty: &TypeSyntax<'_>,
     types: &mut Types,
-    nominals: &NominalNames<'_>,
+    scope: Scope<'_, '_>,
+    public: bool,
 ) -> Result<Type, Error> {
-    let (name, span) = ty.name;
+    let (name, span) = ty.name.name;
     let inner = if let Some(element) = &ty.element {
-        let element = resolve(element, types, nominals)?;
+        let element = resolve(element, types, scope, public)?;
         intern(types, Shape::Array(element), span)?
+    } else if let Some(builtin) = Type::named(name).filter(|_| ty.name.alias.is_none()) {
+        builtin
     } else {
-        Type::named(name)
-            .or_else(|| nominals.get(name).map(|entry| entry.0))
-            .ok_or_else(|| semantic(span, format!("unknown type '{name}'")))?
+        let declaration = scope
+            .nominal(ty.name)?
+            .ok_or_else(|| semantic(span, format!("unknown type '{name}'")))?;
+        if public && !declaration.public {
+            let mut error = semantic(
+                span,
+                format!("public declaration exposes private type '{name}'"),
+            );
+            error.related = Some(declaration.span);
+            return Err(error);
+        }
+        declaration.value
     };
     if ty.optional {
         intern(types, Shape::Optional(inner), span)
@@ -151,21 +231,26 @@ fn resolve(
     }
 }
 
+type MemberIndices<'src> = HashMap<Type, HashMap<&'src str, usize>>;
+
 fn collect_layout<'src>(
     name: Name<'_>,
     nominal: &syntax::Nominal<'src>,
     types: &mut Types,
-    nominals: &NominalNames<'_>,
-) -> Result<(), Error> {
+    scope: Scope<'_, 'src>,
+    public: bool,
+) -> Result<HashMap<&'src str, usize>, Error> {
     let mut seen = HashMap::new();
+    let mut indices = HashMap::new();
     let mut check_member = |member: Name<'src>| {
         unreserved(member)?;
         if let Some(previous) = seen.insert(member.0, member.1) {
             return Err(duplicate(member, previous));
         }
+        indices.insert(member.0, indices.len());
         Ok(())
     };
-    match (nominals[name.0].0, nominal) {
+    match (scope.symbols[scope.id].nominals[name.0].value, nominal) {
         (Type::Record(id), syntax::Nominal::Record(fields)) => {
             if fields.is_empty() {
                 return Err(semantic(name.1, "struct requires at least one field"));
@@ -176,7 +261,8 @@ fn collect_layout<'src>(
                 layout.push(Field {
                     name: field.0.into(),
                     span: field.1,
-                    ty: resolve(ty, types, nominals)?,
+                    source: scope.source(scope.id),
+                    ty: resolve(ty, types, scope, public)?,
                     mutable: *mutable,
                 });
             }
@@ -195,142 +281,212 @@ fn collect_layout<'src>(
         }
         _ => unreachable!("nominal kind is fixed at declaration"),
     }
-    Ok(())
+    Ok(indices)
 }
 
-pub(crate) fn check(ast: &syntax::Ast<'_>) -> Result<Hir, Vec<Error>> {
-    let mut names: HashMap<_, usize> = HashMap::new();
-    let mut nominals = NominalNames::new();
+pub(crate) fn check<'src>(
+    units: &[Unit<'src>],
+    entry: Option<usize>,
+    project: bool,
+) -> Result<Hir, Vec<Error>> {
+    let mut symbols: Vec<_> = units.iter().map(|_| Symbols::default()).collect();
     let mut types = Types::default();
-    let mut signatures: Vec<Signature> = Vec::new();
+    let mut signatures = Vec::new();
+    let mut members = MemberIndices::new();
     let mut errors = Vec::new();
-    for (name, declaration) in &ast.nominals {
-        let result = unreserved(*name).and_then(|()| {
-            if let Some(&(_, previous)) = nominals.get(name.0) {
-                return Err(duplicate(*name, previous));
-            }
-            let ty = match declaration {
-                syntax::Nominal::Enum(_) => {
-                    let id = types.layouts.enums.len();
-                    types.layouts.enums.push(Vec::new());
-                    Type::Enum(id)
-                }
-                syntax::Nominal::Record(_) => {
-                    let id = types.layouts.records.len();
-                    types.layouts.records.push(Vec::new());
-                    Type::Record(id)
-                }
-            };
-            nominals.insert(name.0, (ty, name.1));
-            Ok(())
-        });
-        if let Err(error) = result {
+    let mut nominal_labels = HashMap::new();
+    let mut record = |result: Result<(), Error>, id| {
+        if let Err(mut error) = result {
+            error.source = project.then_some(SourceId::from_index(id));
             errors.push(error);
-            if errors.len() == 100 {
-                return Err(errors);
-            }
         }
-    }
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-    for (name, declaration) in &ast.nominals {
-        if let Err(error) = collect_layout(*name, declaration, &mut types, &nominals) {
-            errors.push(error);
-            if errors.len() == 100 {
-                return Err(errors);
-            }
-        }
-    }
-    for function in &ast.functions {
-        let name = function.name;
-        let result = (|| {
+        errors.len() == 100
+    };
+
+    let mut next_function = 0;
+    for (id, unit) in units.iter().enumerate() {
+        let table = &mut symbols[id];
+        let declare = |name: Name<'src>| {
             unreserved(name)?;
-            if let Some(&previous) = names.get(name.0) {
-                return Err(duplicate(name, signatures[previous].span));
+            if let Some(&(_, previous)) = unit.aliases.get(name.0) {
+                return Err(duplicate(name, previous));
             }
-            if let Some(&(_, previous)) = nominals.get(name.0) {
-                let (later, earlier) = if name.1.start < previous.start {
-                    ((name.0, previous), name.1)
-                } else {
-                    (name, previous)
-                };
-                return Err(duplicate(later, earlier));
-            }
-            let params = function
-                .params
-                .iter()
-                .map(|(_, ty)| resolve(ty, &mut types, &nominals))
-                .collect::<Result<Vec<_>, _>>()?;
-            let result = match &function.result {
-                Some(ty) => resolve(ty, &mut types, &nominals)?,
-                None => Type::Unit,
-            };
-            names.insert(name.0, signatures.len());
-            signatures.push(Signature {
-                name: name.0.into(),
-                span: name.1,
-                params,
-                result,
-            });
             Ok(())
-        })();
-        if let Err(error) = result {
-            errors.push(error);
+        };
+        for &(name, ref declaration, public) in &unit.ast.nominals {
+            let result = declare(name).and_then(|()| {
+                if let Some(previous) = table.nominals.get(name.0) {
+                    return Err(duplicate(name, previous.span));
+                }
+                let value = match declaration {
+                    syntax::Nominal::Enum(_) => {
+                        let id = types.layouts.enums.len();
+                        types.layouts.enums.push(Vec::new());
+                        Type::Enum(id)
+                    }
+                    syntax::Nominal::Record(_) => {
+                        let id = types.layouts.records.len();
+                        types.layouts.records.push(Vec::new());
+                        Type::Record(id)
+                    }
+                };
+                nominal_labels.insert(value, unit.qualify(name.0));
+                table.nominals.insert(
+                    name.0,
+                    Declaration {
+                        value,
+                        span: name.1,
+                        public,
+                    },
+                );
+                Ok(())
+            });
+            if record(result, id) {
+                return Err(errors);
+            }
+        }
+        for function in &unit.ast.functions {
+            let name = function.name;
+            let result = (|| -> Result<_, Error> {
+                declare(name)?;
+                if let Some(previous) = table.functions.get(name.0) {
+                    return Err(duplicate(name, previous.span));
+                }
+                if let Some(previous) = table.nominals.get(name.0) {
+                    let (later, earlier) = if name.1.start < previous.span.start {
+                        ((name.0, previous.span), name.1)
+                    } else {
+                        (name, previous.span)
+                    };
+                    return Err(duplicate(later, earlier));
+                }
+                table.functions.insert(
+                    name.0,
+                    Declaration {
+                        value: next_function,
+                        span: name.1,
+                        public: function.public,
+                    },
+                );
+                next_function += 1;
+                Ok(())
+            })();
+            if record(result, id) {
+                return Err(errors);
+            }
+        }
+    }
+    finish_pass(errors)?;
+
+    let scopes = (0..units.len()).map(|id| Scope {
+        id,
+        units,
+        symbols: &symbols,
+        project,
+    });
+    let mut errors = Vec::new();
+    for scope in scopes.clone() {
+        let unit = &units[scope.id];
+        for &(name, ref declaration, public) in &unit.ast.nominals {
+            match collect_layout(name, declaration, &mut types, scope, public) {
+                Ok(indices) => {
+                    let ty = symbols[scope.id].nominals[name.0].value;
+                    members.insert(ty, indices);
+                }
+                Err(error) => errors.push(error.in_source(scope.source(scope.id))),
+            }
+            if errors.len() == 100 {
+                return Err(errors);
+            }
+        }
+        for function in &unit.ast.functions {
+            let result = (|| -> Result<_, Error> {
+                let params = function
+                    .params
+                    .iter()
+                    .map(|(_, ty)| resolve(ty, &mut types, scope, function.public))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let result = match &function.result {
+                    Some(ty) => resolve(ty, &mut types, scope, function.public)?,
+                    None => Type::Unit,
+                };
+                Ok(Signature {
+                    name: unit.qualify(function.name.0),
+                    source: scope.source(scope.id),
+                    span: function.name.1,
+                    params,
+                    result,
+                })
+            })();
+            match result {
+                Ok(signature) => signatures.push(signature),
+                Err(error) => errors.push(error.in_source(scope.source(scope.id))),
+            }
             if errors.len() == 100 {
                 return Err(errors);
             }
         }
     }
-    if !errors.is_empty() {
-        errors.sort_by_key(|error| error.span.start);
-        return Err(errors);
-    }
-    let entry = *names
-        .get("main")
-        .ok_or_else(|| vec![semantic(Span::default(), "missing main()")])?;
-    let main = &signatures[entry];
-    if !main.params.is_empty() || main.result != Type::Unit {
-        return Err(vec![semantic(
-            main.span,
-            "main must take no parameters and return Unit",
-        )]);
-    }
+    finish_pass(errors)?;
+
+    let entry = if let Some(id) = entry {
+        let source = project.then_some(SourceId::from_index(id));
+        let declaration = symbols[id]
+            .functions
+            .get("main")
+            .ok_or_else(|| vec![semantic(Span::default(), "missing main()").in_source(source)])?;
+        let main = &signatures[declaration.value];
+        if !main.params.is_empty() || main.result != Type::Unit || (project && declaration.public) {
+            let message = if project && declaration.public {
+                "application main must be private"
+            } else {
+                "main must take no parameters and return Unit"
+            };
+            return Err(vec![semantic(main.span, message).in_source(source)]);
+        }
+        Some(declaration.value)
+    } else {
+        None
+    };
     let mut bodies = Vec::new();
-    for (function, signature) in ast.functions.iter().zip(&signatures) {
-        let mut checker = Checker {
-            names: &names,
-            signatures: &signatures,
-            result: signature.result,
-            types: &mut types,
-            nominals: &nominals,
-            locals: Vec::new(),
-            scopes: vec![HashMap::new()],
-        };
-        let result = (|| {
-            for ((name, _), &ty) in function.params.iter().zip(&signature.params) {
-                checker.bind(*name, ty, false)?;
+    let mut errors = Vec::new();
+    for scope in scopes {
+        for function in &units[scope.id].ast.functions {
+            let id = symbols[scope.id].functions[function.name.0].value;
+            let signature = &signatures[id];
+            let mut checker = Checker {
+                signatures: &signatures,
+                result: signature.result,
+                types: &mut types,
+                scope,
+                nominal_labels: &nominal_labels,
+                members: &members,
+                locals: Vec::new(),
+                scopes: vec![HashMap::new()],
+            };
+            let result = (|| -> Result<_, Error> {
+                for ((name, _), &ty) in function.params.iter().zip(&signature.params) {
+                    checker.bind(*name, ty, false)?;
+                }
+                let body = checker.block(&function.body)?;
+                if signature.result != Type::Unit && !body.returns {
+                    return Err(semantic(
+                        function.end,
+                        "function can finish without returning a value",
+                    ));
+                }
+                Ok((checker.locals, body, function.end))
+            })();
+            match result {
+                Ok(body) => bodies.push(body),
+                Err(error) => errors.push(error.in_source(scope.source(scope.id))),
             }
-            let body = checker.block(&function.body)?;
-            if signature.result != Type::Unit && !body.returns {
-                return Err(semantic(
-                    function.end,
-                    "function can finish without returning a value",
-                ));
+            if errors.len() == 100 {
+                return Err(errors);
             }
-            Ok((checker.locals, body, function.end))
-        })();
-        match result {
-            Ok(body) => bodies.push(body),
-            Err(error) => errors.push(error),
-        }
-        if errors.len() == 100 {
-            break;
         }
     }
-    if !errors.is_empty() {
-        return Err(errors);
-    }
+    finish_pass(errors)?;
     let functions = signatures
         .into_iter()
         .zip(bodies)
@@ -348,6 +504,14 @@ pub(crate) fn check(ast: &syntax::Ast<'_>) -> Result<Hir, Vec<Error>> {
     })
 }
 
+fn finish_pass(mut errors: Vec<Error>) -> Result<(), Vec<Error>> {
+    if errors.is_empty() {
+        return Ok(());
+    }
+    errors.sort_by_key(|error| (error.source, error.span.start));
+    Err(errors)
+}
+
 #[derive(Clone, Copy)]
 struct Binding {
     slot: usize,
@@ -356,10 +520,11 @@ struct Binding {
 }
 
 struct Checker<'a, 'src> {
-    names: &'a HashMap<&'src str, usize>,
     signatures: &'a [Signature],
     types: &'a mut Types,
-    nominals: &'a NominalNames<'src>,
+    scope: Scope<'a, 'src>,
+    nominal_labels: &'a HashMap<Type, String>,
+    members: &'a MemberIndices<'src>,
     result: Type,
     locals: Vec<Type>,
     scopes: Vec<HashMap<&'src str, Binding>>,
@@ -368,6 +533,7 @@ struct Checker<'a, 'src> {
 impl<'src> Checker<'_, 'src> {
     fn bind(&mut self, name: Name<'src>, ty: Type, mutable: bool) -> Result<usize, Error> {
         unreserved(name)?;
+        self.scope.check_alias(name)?;
         let scope = self.scopes.last_mut().expect("function scope exists");
         if let Some(previous) = scope.get(name.0) {
             return Err(duplicate(name, previous.span));
@@ -428,7 +594,7 @@ impl<'src> Checker<'_, 'src> {
                 Statement::Bind(name, mutable, annotation, init) => {
                     let ty = annotation
                         .as_ref()
-                        .map(|ty| resolve(ty, self.types, self.nominals))
+                        .map(|ty| resolve(ty, self.types, self.scope, false))
                         .transpose()?;
                     let init = self.expected(init, ty)?;
                     if let Some(ty) = ty {
@@ -510,12 +676,7 @@ impl<'src> Checker<'_, 'src> {
                 out.push('?');
             }
             None => {
-                if matches!(ty, Type::Record(_) | Type::Enum(_))
-                    && let Some((name, _)) = self
-                        .nominals
-                        .iter()
-                        .find(|(_, (nominal, _))| *nominal == ty)
-                {
+                if let Some(name) = self.nominal_labels.get(&ty) {
                     out.push_str(name);
                 } else {
                     write!(out, "{ty:?}").expect("writing to a String cannot fail");
@@ -551,12 +712,10 @@ impl<'src> Checker<'_, 'src> {
                 "field receiver must be a struct or an unshadowed enum name",
             ));
         };
-        self.types.layouts.records[id]
-            .iter()
-            .enumerate()
-            .find(|(_, field)| field.name == name.0)
-            .map(|(index, field)| (id, index, field))
-            .ok_or_else(|| semantic(name.1, format!("unknown field '{}'", name.0)))
+        let index = *self.members[&receiver.ty]
+            .get(name.0)
+            .ok_or_else(|| semantic(name.1, format!("unknown field '{}'", name.0)))?;
+        Ok((id, index, &self.types.layouts.records[id][index]))
     }
 
     fn assignment(
@@ -591,6 +750,7 @@ impl<'src> Checker<'_, 'src> {
                 if !field.mutable {
                     let mut error = semantic(name.1, "cannot assign to an immutable field");
                     error.related = Some(field.span);
+                    error.related_source = field.source;
                     return Err(error);
                 }
                 let value = self.checked(rhs, field.ty)?;
@@ -607,31 +767,33 @@ impl<'src> Checker<'_, 'src> {
 
     fn construct(
         &mut self,
-        name: Name<'src>,
+        reference: Reference<'src>,
         fields: &[(Name<'src>, syntax::Expr<'src>)],
         span: Span,
     ) -> Result<Expr, Error> {
-        if self.lookup(name.0).is_some() {
+        let name = reference.name;
+        if reference.alias.is_none() && self.lookup(name.0).is_some() {
             return Err(semantic(
                 name.1,
                 "constructor type name is shadowed by a local binding",
             ));
         }
-        let Some(&(Type::Record(id), _)) = self.nominals.get(name.0) else {
+        let Some(Declaration {
+            value: Type::Record(id),
+            ..
+        }) = self.scope.nominal(reference)?
+        else {
             return Err(semantic(name.1, "constructor requires a struct name"));
         };
-        let lookup: HashMap<_, _> = self.types.layouts.records[id]
-            .iter()
-            .enumerate()
-            .map(|(index, field)| (field.name.clone(), (index, field.ty)))
-            .collect();
+        let lookup = &self.members[&Type::Record(id)];
         let mut seen = HashMap::new();
         let mut order = Vec::new();
         let mut args = Vec::new();
         for (field, value) in fields {
-            let &(index, ty) = lookup
+            let &index = lookup
                 .get(field.0)
                 .ok_or_else(|| semantic(field.1, format!("unknown field '{}'", field.0)))?;
+            let ty = self.types.layouts.records[id][index].ty;
             if let Some(previous) = seen.insert(index, field.1) {
                 return Err(duplicate(*field, previous));
             }
@@ -769,16 +931,24 @@ impl<'src> Checker<'_, 'src> {
                 )
             }
             Expression::Member(receiver, name) => {
-                if let Expression::Local(base) = receiver.kind
-                    && self.lookup(base.0).is_none()
-                    && let Some(&(Type::Enum(id), _)) = self.nominals.get(base.0)
+                let enumeration = match receiver.kind {
+                    Expression::Local(base) if self.lookup(base.0).is_none() => {
+                        self.scope.nominal(Reference {
+                            alias: None,
+                            name: base,
+                        })?
+                    }
+                    Expression::Qualified(base) => self.scope.nominal(base)?,
+                    _ => None,
+                };
+                if let Some(Declaration {
+                    value: Type::Enum(id),
+                    ..
+                }) = enumeration
                 {
-                    let variant = self.types.layouts.enums[id]
-                        .iter()
-                        .position(|variant| variant == name.0)
-                        .ok_or_else(|| {
-                            semantic(name.1, format!("unknown enum variant '{}'", name.0))
-                        })?;
+                    let variant = *self.members[&Type::Enum(id)].get(name.0).ok_or_else(|| {
+                        semantic(name.1, format!("unknown enum variant '{}'", name.0))
+                    })?;
                     (
                         ExprKind::Aggregate(Aggregate::Variant(id, variant), vec![]),
                         Type::Enum(id),
@@ -862,14 +1032,22 @@ impl<'src> Checker<'_, 'src> {
                 inner.span = span;
                 return Ok(inner);
             }
-            Expression::Call(name, args) => {
-                if self.lookup(name.0).is_some() {
+            Expression::Qualified(_) => {
+                return Err(semantic(
+                    span,
+                    "qualified reference requires a call or enum variant",
+                ));
+            }
+            Expression::Call(reference, args) => {
+                let name = reference.name;
+                let local = reference.alias.is_none();
+                if local && self.lookup(name.0).is_some() {
                     return Err(semantic(name.1, "local binding is not callable"));
                 }
-                if let Some(result) = self.intrinsic(name.0, args, expected, span)? {
+                if local && let Some(result) = self.intrinsic(name.0, args, expected, span)? {
                     return Ok(result);
                 }
-                if let Some(ty) = Type::named(name.0).filter(|ty| ty.numeric()) {
+                if let Some(ty) = Type::named(name.0).filter(|ty| local && ty.numeric()) {
                     let [arg] = args.as_slice() else {
                         return Err(semantic(span, "numeric conversion expects one argument"));
                     };
@@ -881,7 +1059,7 @@ impl<'src> Checker<'_, 'src> {
                         ));
                     }
                     (ExprKind::Convert(arg.ty, ty, Box::new(arg)), ty)
-                } else if name.0 == "print" {
+                } else if local && name.0 == "print" {
                     let [arg] = args.as_slice() else {
                         return Err(semantic(span, "print expects one argument"));
                     };
@@ -894,9 +1072,11 @@ impl<'src> Checker<'_, 'src> {
                     }
                     (ExprKind::Print(Box::new(arg)), Type::Unit)
                 } else {
-                    let &id = self.names.get(name.0).ok_or_else(|| {
-                        semantic(name.1, format!("unknown function '{}'", name.0))
-                    })?;
+                    let id = self
+                        .scope
+                        .lookup(*reference, "function", |symbols| &symbols.functions)?
+                        .ok_or_else(|| semantic(name.1, format!("unknown function '{}'", name.0)))?
+                        .value;
                     let signature = &self.signatures[id];
                     if args.len() != signature.params.len() {
                         return Err(semantic(

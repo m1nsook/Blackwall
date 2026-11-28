@@ -1,6 +1,6 @@
 # M2 — Local packages, lockfiles and source loading
 
-Status: proposed implementation contract; not implemented.
+Status: implementation and acceptance evidence tracked in [PLANS.md](../../PLANS.md).
 Date: 28 November 2026
 
 The [module language contract](../specification/modules-m2.md) defines syntax and visibility. This document defines deterministic local project loading, lock semantics and CLI. Separate source loading from compilation and runtime. No network, registry, external build scripts, installation, publishing, git dependency fetch, version solving or executable package plugins.
@@ -62,6 +62,65 @@ Introduce an explicit source graph/provider or immutable project snapshot API fo
 Track source IDs and immutable source bytes for every loaded unit, including bundled source. Preserve byte spans relative to their own file; attach source IDs to diagnostics, related declarations, HIR instructions and guest call frames. Avoid breaking old Span struct literals if practical (use located spans internally, add optional source metadata). CLI renders workspace-relative paths for project files and a recognizable std:: path for bundled sources. Cross-file diagnostics show both locations with correct Unicode columns, and guest stack traces report each frame's own file and module-qualified function name. Keep existing category codes and single-file display compatibility where practical. No dangling source IDs, nondeterministic HashMap order or accidental mixing of byte offsets across files.
 
 Provisional bounded defaults: retain 1 MiB per source file, 100k tokens per file, 128 syntax/type depth, 100 total diagnostics per compilation, 256 packages, 512 modules including bundled modules, 4,096 dependency/import edges, 8 MiB total source bytes, 500k total tokens, 64 KiB per manifest and 4 MiB lockfile. Add a bounded total manifest-byte allowance (e.g. 4 MiB). Count deduplicated units once, validate limits before large allocations or graph expansion; bound path length/components, graph traversal depth, interning, verifier work and symbol lookup. Preserve global verifier work budget or explicitly justify any adjustment. Use iterative traversal or a proven safe bound; don't multiply recursion depth across package chains. Test each budget at and beyond boundary. No unbounded per-module compiler thread creation; preserve the existing bounded frontend stack strategy. Keep one verified image and one runtime heap per invocation. Compilation budget is not a complete OS memory or wall-clock guarantee.
+
+## Version 1 lock encoding
+
+The first two lines are `format = 1` and `root = "."`. Entries follow in
+TOML arrays of tables. Each table is preceded by a blank line. Fields appear
+in the order below, using one space on either side of `=`. Generated files
+use LF throughout, including the final line ending.
+
+| Table | Fields in order | Sort key |
+| --- | --- | --- |
+| `[[package]]` | `path`, `name`, `version`, `kind`, `manifest_sha256`, `dependencies` | Workspace-relative package path |
+| `[[source]]` | `package`, `path`, `sha256` | Package identity, then path within the package |
+| `[[std]]` | `module`, `sha256` | Bundled module name |
+
+Paths use forward slashes. Package identities are `"."` for the root or the workspace-relative directory. Source
+paths include `src/` and `.bw`. The `std` table stores names such as
+`"math"`. All path, name, version, kind and hash values are
+double-quoted basic strings. Hash values are 64 lowercase hexadecimal digits
+representing SHA-256 of the raw bytes read into the resolver. Empty table
+arrays are omitted.
+
+The dependency field is `{}` for an empty map. Otherwise it is an inline
+table using bare aliases in lexicographic order, written for example as
+`{ util = { path = "packages/util", version = "0.1.0" } }`.
+Multiple aliases are separated by a comma and a space. The version records
+the exact dependency version that matched the manifest edge.
+
+Checks require the current canonical bytes. Formatting edits, unknown
+fields, duplicate identities, unsupported versions and changes to hashed
+inputs therefore require explicit regeneration. Unreachable files do not
+enter the lock. A case-fold collision at a used path still fails path
+validation. Project resolution uses the manifests and source bytes directly.
+
+Publication uses a uniquely created file in the project root, synchronizes
+its contents, closes it and uses the platform's same-directory rename to
+replace the destination atomically. Cleanup attempts to remove the temporary
+on ordinary failures. A killed process may leave a temporary file and the
+root directory is not synchronized, so replacement durability across sudden
+power loss depends on the filesystem. The filesystem checks cover static
+layouts. They do not protect against concurrent external mutations of inputs
+or filesystem metadata.
+
+## Compiler integration
+
+The public Rust `project::compile` accepts an explicit resolved package list
+and a `SourceProvider`. It returns a checked image and the source list used
+to interpret diagnostic and frame source IDs. The CLI uses a filesystem
+provider and a separate manifest and lock adapter. Both provider modes use
+one compiler worker and iterative graph traversal. Source reads are bounded
+before parsing, and graph discovery and semantic analysis operate on the same
+captured buffers. Every function's HIR and bytecode instructions use spans
+within that function's source. A verified library image has no entry ID.
+
+The filesystem adapter allows up to 64 components and 1,024 bytes per
+dependency or module path, with individual portable components limited to
+255 bytes including the source filename extension where applicable. For exact case checking, it reads the names from directories
+visited by declared paths, avoids traversing their unrelated children and
+caps inspected entries at 100,000 per project load. Unsupported host
+filesystem operations are diagnosed as input errors.
 
 ## Deferred
 
