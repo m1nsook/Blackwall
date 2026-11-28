@@ -94,8 +94,9 @@ A fresh export of scalar implementation commit `1f5f257` also passed
 formatting, Clippy and both 30-test profiles. Hosted conformance for that
 commit passed on Linux, macOS and Windows in [Rust run 46163284349](https://github.com/m1nsook/Blackwall/actions/runs/46163284349).
 The [wiki validation job](https://github.com/m1nsook/Blackwall/actions/runs/46163284387)
-passed. [Draft PR #16](https://github.com/m1nsook/Blackwall/pull/16) has
-no independent review yet.
+passed. [Draft PR #16](https://github.com/m1nsook/Blackwall/pull/16) received an
+independent scalar review at `a9cca93`. The review is interim and applies
+to the scalar checkpoint.
 
 The scalar checkpoint predates the integrated results below.
 
@@ -110,9 +111,46 @@ types, typed joins, foreign and stale handles, interrupted collection and real
 guest record/array cycles. The collector uses non-moving logical handles;
 generations protect slot reuse after reclamation.
 
-Local and hosted evidence for the integrated candidate will be recorded below.
-M1 stays open until the required verification and independent review are
-confirmed on the integrated change.
+#### Local checks
+
+Linux x86-64, Rust 1.100.1. A clean export of `05eaca3` passed both test
+profiles, formatting and Clippy. The follow-up adds a regression case for
+collection under cumulative arena metadata pressure.
+
+| Command | Result with metadata-pressure regression |
+| --- | --- |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo clippy --locked --all-targets -- -D warnings` | Passed |
+| `cargo test --locked` | 49 passed |
+| `cargo test --locked --release` | 49 passed |
+| `cargo run --locked --release --bin bwc -- run examples/hello.bw` | Exact output `Blackwall\n3\n` |
+| `cargo run --locked --release --bin bwc -- run examples/m1.bw` | Exact output `Count: 4\n1\n4\n1.5\nfalse\n` |
+| `node --test scripts/build-wiki.test.cjs` | 2 passed on `05eaca3` |
+| `node scripts/build-wiki.cjs <new-output-dir>` | 20 wiki files generated on `05eaca3` |
+
+The exploratory probe is ignored in the normal profiles and was run separately
+on release commit `05eaca3`. Build it with
+`cargo test --locked --release --lib --no-run --message-format=json` and run
+the reported test binary with
+`--exact vm::heap::tests::collector_probe --ignored --nocapture`.
+On a Linux 6.18.57 x86-64 VM with three vCPUs on an Intel Xeon Platinum
+8573C, one run allocated 204,800 objects and ran 200 sweeps over workloads
+mixing reachable cycles and discarded objects. Total time was 12.63 ms
+(about 16.2 million arena allocations/s including collection). Mean
+collection pause was 19.05 µs and maximum pause was 105.15 µs. Peak accounted
+live bytes were 163,984 and retained arena slot storage was 147,456 bytes.
+The child process peak RSS reported by Python's `resource.getrusage` was
+8,448 KiB. This is one synthetic arena measurement, with allocator and test
+harness effects included in process RSS.
+
+#### Hosted checks and review
+
+Implementation commit `05eaca3` passed Linux, macOS and Windows in
+[Rust run 46165385563](https://github.com/m1nsook/Blackwall/actions/runs/46165385563)
+and [wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46165385506).
+See the [PR checks](https://github.com/m1nsook/Blackwall/pull/16/checks) for the
+current head. Independent review of the integrated change is outstanding.
+M1 remains open.
 
 ### Next milestones
 

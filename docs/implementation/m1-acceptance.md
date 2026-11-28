@@ -1,6 +1,6 @@
 # M1 — Implementation and acceptance gates
 
-Status: implemented on the M1 development branch; acceptance evidence is tracked in the active plan.
+Status: implemented on the M1 development branch. Acceptance evidence is tracked in the active plan.
 Date: 28 November 2026
 
 Implement one integrated milestone PR with focused commits. Read [M1 language specification](../specification/language-m1.md), [managed heap contract](../implementation/managed-heap-m1.md), [M0 grammar](../specification/grammar-v0.md), and the [active plan](../../PLANS.md). Preserve existing M0 tests and behavior. A larger milestone may be split only at a tested, coherent integration boundary if agent execution or review limits genuinely require it. Do not mark M1 complete until all required gates are met.

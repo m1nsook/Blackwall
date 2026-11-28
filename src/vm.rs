@@ -675,8 +675,21 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 .is_some_and(|bytes| bytes <= self.limits.heap_bytes)
                 && (!new_slot || heap.can_allocate_slot(self.limits.heap_slots))
         };
+        // Collection can also make a reusable slot available when the
+        // object fits but the minimum table expansion would exceed budget.
+        let slot_pressure = new_slot
+            && self
+                .limits
+                .allocation_bytes
+                .checked_sub(cumulative)
+                .is_some_and(|remaining| {
+                    self.heap
+                        .minimum_slot_charge()
+                        .is_none_or(|cost| cost > remaining)
+                });
         self.allocation_attempts += 1;
-        if self.allocation_attempts >= self.limits.gc_interval || !fits(&self.heap) {
+        if self.allocation_attempts >= self.limits.gc_interval || !fits(&self.heap) || slot_pressure
+        {
             self.allocation_attempts = 0;
             let roots = self.stack.iter().map(Some).chain(
                 self.frames
@@ -833,6 +846,35 @@ mod tests {
                 assert!(out.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn metadata_pressure_collects_before_rejecting_a_reusable_slot() {
+        let program =
+            crate::compile(b"fn main() { { let a: Array<Int> = [] } { let b: Array<Int> = [] } }")
+                .unwrap();
+        let cumulative = 2 * size_of::<Option<Value<'_>>>()
+            + 2 * size_of::<Object<'_>>()
+            + heap::test_slot_bytes();
+        let limits = Limits {
+            allocation_bytes: cumulative,
+            heap_slots: 8,
+            ..Limits::default()
+        };
+        Runtime::new(&program, limits)
+            .invoke(&mut Vec::new())
+            .unwrap();
+        let below = Limits {
+            allocation_bytes: cumulative - 1,
+            ..limits
+        };
+        assert_eq!(
+            Runtime::new(&program, below)
+                .invoke(&mut Vec::new())
+                .unwrap_err()
+                .category,
+            Category::Trap,
+        );
     }
 
     #[test]

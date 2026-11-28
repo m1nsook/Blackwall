@@ -1,6 +1,6 @@
 # M1 — Managed heap and runtime contract
 
-Status: implemented on the M1 development branch; see the active plan for verification
+Status: implemented on the M1 development branch. See the active plan for verification
 Date: 28 November 2026
 Related: ADR-0006, ADR-0007, ADR-0008, ADR-0012, BW-R006, BW-R009
 
@@ -42,7 +42,8 @@ Generation exhaustion retires the slot.
 
 Collection runs before a managed object allocation or array buffer growth.
 The default interval is 256 such attempts, with an early collection when the
-requested storage or slot would exceed its limit. Setting the interval to one
+requested storage or slot would exceed its limit, or slot reuse could avoid
+exhausting the cumulative budget. Setting the interval to one
 stresses every eligible safe point. At a safe point the VM has retained all
 pending operands on the operand stack. It scans all occupied operands and
 all local slots in active frames, including callers. Lexical scope exits

@@ -51,6 +51,17 @@ impl<'p> Heap<'p> {
         !self.needs_slot() || self.slots.len() < limit
     }
 
+    pub fn minimum_slot_charge(&self) -> Option<usize> {
+        if self.needs_slot() && self.slots.len() == self.slots.capacity() {
+            self.slots
+                .len()
+                .checked_add(1)?
+                .checked_mul(size_of::<Slot<'p>>())
+        } else {
+            Some(0)
+        }
+    }
+
     pub fn reserve_slot(&mut self, limit: usize, cumulative: &mut usize) -> Result<(), Failure> {
         if self.needs_slot() && self.slots.len() == self.slots.capacity() {
             let required = self.slots.len().checked_add(1).ok_or(ALLOCATION_LIMIT)?;

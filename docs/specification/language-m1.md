@@ -1,6 +1,6 @@
 # M1 — Language expansion specification
 
-Status: implemented on the M1 development branch; see the active plan for verification
+Status: implemented on the M1 development branch. See the active plan for verification
 Date: 28 November 2026
 
 This specification extends M0; the existing grammar and observable behavior remain normative except for explicitly described additions. Do not remove existing working syntax. Newly reserved words are a pre-alpha compatibility exception; document them. No game APIs, modules, FFI, concurrency, user-defined generics, exceptions or public bytecode encoding are introduced.
