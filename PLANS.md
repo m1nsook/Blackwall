@@ -90,9 +90,15 @@ bytecode operands, interpolation, and bounded generated inputs. Compiler
 spellings of scalar aliases resolve to the same internal type. The existing
 VM has no cyclic guest object representation.
 
-The complete `examples/m1.bw` program and collector measurements require
-aggregate and heap support. Hosted conformance and independent review for
-this branch are pending.
+A fresh export of scalar implementation commit `1f5f257` also passed
+formatting, Clippy and both 30-test profiles. Hosted conformance for that
+commit passed on Linux, macOS and Windows in [Rust run 46163284349](https://github.com/m1nsook/Blackwall/actions/runs/46163284349).
+The [wiki validation job](https://github.com/m1nsook/Blackwall/actions/runs/46163284387)
+passed. [Draft PR #16](https://github.com/m1nsook/Blackwall/pull/16) has
+no independent review yet.
+
+The complete `examples/m1.bw` program, heap tests and collector measurements
+require aggregate and heap support. M1 remains open.
 
 ### Next milestones
 
