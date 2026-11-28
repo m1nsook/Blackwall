@@ -143,6 +143,11 @@ fn redirected_manifest_source_dependency_and_lock_are_rejected() {
             #[cfg(windows)]
             if error.raw_os_error() == Some(1314) {
                 eprintln!("SKIP Windows symlink cases: SeCreateSymbolicLinkPrivilege unavailable");
+                if std::env::var_os("GITHUB_ACTIONS").is_some() {
+                    eprintln!(
+                        "::notice title=Filesystem coverage::Windows symbolic link cases skipped because the runner lacks SeCreateSymbolicLinkPrivilege"
+                    );
+                }
                 return;
             }
             panic!("could not create test symlink: {error}");
@@ -161,6 +166,10 @@ fn redirected_manifest_source_dependency_and_lock_are_rejected() {
         fs::remove_file(&path).unwrap();
         tree.write("Blackwall.toml", APP);
         tree.write("src/main.bw", "fn main() {}");
+    }
+    #[cfg(windows)]
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        println!("::notice title=Filesystem coverage::Windows symbolic link cases exercised");
     }
 }
 

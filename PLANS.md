@@ -154,16 +154,84 @@ Final reviewed head 506d685d3165364f40b0e971ed1ff5ed537fa4e2 passed all three Ru
 
 Read the [module specification](docs/specification/modules-m2.md), [package and lockfile contract](docs/implementation/packages-m2.md), and [acceptance gates](docs/implementation/m2-acceptance.md). The contracts specify initial delegated engineering decisions subject to implementation evidence.
 
-- [ ] Baseline M1 and establish source graph/provider, source IDs and cross-file diagnostic provenance.
-- [ ] Implement module syntax, visibility, qualified resolution and canonical type identity.
-- [ ] Resolve bounded offline dependency graphs and enforce portable path policy.
-- [ ] Implement deterministic lockfiles and project CLI, library verification, bundled standard-library seed.
-- [ ] Extend compiler, verifier and VM conformance across source units while retaining M1 behavior.
-- [ ] Verify relocation, stale-lock rejection, failure atomicity, path limits and adversarial graph cases.
-- [ ] Run debug/release, exact examples, formatting, Clippy, three-platform CI and Wiki validation at the reviewed head.
-- [ ] Document dependency review, verified results, remaining limitations and independent review.
+- [x] Baseline M1 and establish source graph/provider, source IDs and cross-file diagnostic provenance.
+- [x] Implement module syntax, visibility, qualified resolution and canonical type identity.
+- [x] Resolve bounded offline dependency graphs and enforce portable path policy.
+- [x] Implement deterministic lockfiles, project commands, entryless library verification and the bundled library seed.
+- [x] Exercise cross-source compiler, verifier, VM and collector behavior alongside the M0/M1 regressions.
+- [x] Test relocation, stale-lock rejection, failure atomicity, path and input limits, and adversarial graphs.
+- [x] Verify debug and release tests, exact example output, formatting, Clippy, hosted three-platform CI and Wiki validation at the implementation commit.
+- [ ] Obtain independent review of the final PR head and verify any follow-up changes before closing M2.
 
-No M2 production implementation or test results exist yet. Use the configured Codex environment for implementation.
+Continue on `feature/m2-modules-and-packages` in [draft PR #18](https://github.com/m1nsook/Blackwall/pull/18).
+The implementation is based on merged M1/M2 specification commit `2df2a58`.
+The unmodified baseline passed all 49 regular tests on Linux.
+
+### Clean-export verification
+
+A fresh export of `330c360fca1ab9ddcc1d8b1080acad345c4dd93f` was tested on
+Linux x86-64 with Rust and Cargo 1.100.1, Clippy 0.1.100, rustfmt 1.11.0
+and Node 24.22.3. Cargo used its populated compiler dependency cache.
+
+| Command or experiment | Observed result |
+| --- | --- |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo clippy --locked --offline --all-targets -- -D warnings` | Passed |
+| `cargo test --locked --offline` | 81 passed, one exploratory M1 collector probe ignored |
+| `cargo test --locked --offline --release` | 81 passed, one exploratory M1 collector probe ignored |
+| `bwc check examples/hello.bw` and `bwc check examples/m2-project` | Exit 0 with empty stdout |
+| Release `bwc run examples/hello.bw` | Exact stdout `Blackwall\n3\n` |
+| Release `bwc run examples/m1-scalars.bw` | Exact stdout `Count: 4\n1.6\n` |
+| Release `bwc run examples/m1.bw` | Exact stdout `Count: 4\n1\n4\n1.5\nfalse\n` |
+| Release `bwc run examples/m2-project` | Exact stdout `Bolts: 10\n` |
+| Release `bwc lock DIR` on a relocated copy with its lock removed | Exit 0 with empty stdout and byte-identical lock, SHA-256 `ed3a4e20509e76e32ed99c4bcc9b0893f3aba5c7d504170b83bb6ac4ff9a60d4` |
+| `strace -f -qq -e trace=network` around the built binary with an empty environment | Empty network traces when locking and running the relocated project |
+| `node --test scripts/build-wiki.test.cjs` and `node scripts/build-wiki.cjs <new-output-dir>` | 2 passed and 23 Wiki files generated |
+
+The graph tests cover the 256-package and 512-module boundaries, 4,096
+combined dependency and import edges, 1 MiB per source, 8 MiB total source,
+100,000 tokens per source, 500,000 tokens per build, 100 diagnostics and
+portable path limits. Filesystem tests cover 64 KiB per manifest, 4 MiB
+total manifests, bounded source and lock reads, and the 100,000-entry
+directory inspection budget. Verifier and type tests retain the global
+work, count and depth bounds. The cross-package diamond runs with collection
+at every allocation opportunity and checks aliasing through optional arrays.
+See the [provider tests](tests/project.rs) and [CLI tests](tests/project_cli.rs).
+
+### Hosted checks and review
+
+The implementation commit `330c360` passed all three named jobs in
+[Rust run 46168257971](https://github.com/m1nsook/Blackwall/actions/runs/46168257971)
+and the validation job in
+[Wiki run 46168257887](https://github.com/m1nsook/Blackwall/actions/runs/46168257887).
+Linux exercised symbolic links locally. The Windows suite exercises
+junctions and reports a skip for symbolic link creation if the runner lacks
+the required privilege. Independently reviewing the exact head remains an
+acceptance gate.
+
+### Dependency review and limits
+
+| Direct dependency | Choice |
+| --- | --- |
+| `toml_edit 0.22.27`, MIT OR Apache-2.0 | TOML 1.0 parser from the maintained [toml-rs project](https://github.com/toml-rs/toml). Pin the TOML 1.0 line and enable only parsing, with the parser's nesting guard enabled. |
+| `sha2 0.10.9`, MIT OR Apache-2.0 | Vetted SHA-256 from the maintained [RustCrypto hashes project](https://github.com/RustCrypto/hashes). Use the fixed digest API with default features disabled. |
+
+`cargo tree --locked --target all` resolved 14 transitive packages,
+including target-specific and build dependencies. `Cargo.lock` also records
+one optional transitive package (`memchr`), for 15 transitive packages in
+the lockfile. Cargo package metadata reports MIT, Apache-2.0, or an MIT
+license choice for each locked dependency. The manual RustSec check at
+advisory database revision `3eebb903ba6c` found three relevant package
+entries. The pinned SHA-256, generic-array and hashbrown versions are in
+the published patched ranges. The compiler's own Cargo builds depend on
+registry artifacts and their checksums. The project loader uses local
+paths and bundled source, and the VM gains no host capabilities.
+
+Project filesystem guarantees cover static local layouts. Concurrent
+external mutations, full host-process resource isolation and durability
+of the directory update across power loss remain outside the contract.
+Language and lock formats remain experimental. See the
+[package implementation contract](docs/implementation/packages-m2.md).
 
 ### Next milestones
 
