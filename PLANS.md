@@ -254,16 +254,120 @@ Language and lock formats remain experimental. See the
 
 Read the [embedding language specification](docs/specification/embedding-m3.md), [persistent runtime and native ABI contract](docs/implementation/native-abi-m3.md), and [acceptance gates](docs/implementation/m3-acceptance.md). These are delegated initial engineering choices, subject to implementation and independent review.
 
-- [ ] Baseline M2 and implement explicit native declarations and export metadata through verified bytecode.
-- [ ] Establish safe Rust linked embedding API and independent persistent runtime sessions.
-- [ ] Implement retained typed value handles, persistent collection/accounting, foreign resource revocation and callback context/lifecycle.
-- [ ] Verify legacy CLI compatibility and safe Rust host conformance.
-- [ ] Implement isolated audited C adapter, experimental versioned header, status/ownership contracts and diagnostics.
-- [ ] Build and execute independent C and C++ reference hosts against release shared libraries on Linux, macOS and Windows.
-- [ ] Run workspace formatting, Clippy, debug/release tests, exact examples, native checks and Wiki validation at the final reviewed head.
-- [ ] Record measured embedding overhead, unsafe-boundary review, dependency decisions and remaining limitations.
+- [x] Baseline M2 and implement explicit native declarations and export metadata through verified bytecode.
+- [x] Establish the safe Rust linked embedding API and independent persistent sessions.
+- [x] Implement retained typed values, persistent collection and accounting, resource revocation, and scoped callbacks.
+- [x] Verify the Rust embedding reference host and the legacy Linux conformance suite.
+- [x] Implement the isolated C adapter, experimental versioned header, ownership guide and diagnostics.
+- [x] Build and execute both native reference applications against the release shared library on Linux x86-64, macOS arm64 and Windows x64 MSVC.
+- [x] Record embedding measurements and the unsafe boundary premises.
+- [ ] Obtain independent review of the final draft head and confirm its workspace, native and Wiki checks.
 
-M3 is specified, not implemented. Core compiler and VM remain safe Rust; any unavoidable unsafe code is restricted to the separately reviewed native adapter. No game-specific API, automatic native discovery or production release.
+### Implementation and local evidence
+
+The compiler and VM retain `#![forbid(unsafe_code)]`. The adapter depends
+only on the existing compiler crate and the Rust standard library. The
+workspace lock records the adapter and introduces no third-party package.
+The [embedding guide](docs/implementation/embedding-guide.md) describes
+session ownership, the resource contract, commands and platform linkers.
+
+Development and exact-head checks are tracked in [draft PR #20](https://github.com/m1nsook/Blackwall/pull/20).
+The unmodified M2 baseline passed 84 Linux tests, with its collector probe
+ignored. A clean Git export of `b79badb` passed formatting, workspace Clippy,
+99 tests per profile and the legacy examples with exact output. Local checks
+of production commit `bb8a7a126dc5b93e6fdac4da0f283cefd75eb87d`, using Rust
+and Cargo 1.100.1 on Linux x86-64, confirmed the following results.
+
+| Command | Observed result |
+| --- | --- |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo clippy --workspace --locked --offline --all-targets -- -D warnings` | Passed |
+| `cargo test --workspace --locked --offline` and the same command with `--release` | 99 passed, zero failures and two exploratory probes ignored per profile |
+| `cargo build --locked --release --package blackwall-c` and `python scripts/test-native.py` | Both release-native apps passed and the dynamic library exported exactly the header's 32 symbols |
+| `cargo run --locked --release --example embed` and the legacy CLI examples | `41\n42\n` for the Rust embedding host. The M0 example printed `Blackwall\n3\n`, the M1 scalar example printed `Count: 4\n1.6\n`, the M1 example printed `Count: 4\n1\n4\n1.5\nfalse\n`, and the M2 project printed `Bolts: 10\n`. M0 and M2 checks succeeded silently. |
+| `node --test scripts/build-wiki.test.cjs` and `node scripts/build-wiki.cjs <new-output-dir>` | Two tests passed and 27 Wiki pages generated |
+
+The [hosted Rust run](https://github.com/m1nsook/Blackwall/actions/runs/46173395995)
+and [Wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46173396009)
+passed at `bb8a7a1`. The hosted logs show 99 regular tests per profile
+on Linux and 98 per profile on macOS and Windows, two ignored probes, and
+zero failures. Both native hosts executed on each of the runners below.
+Each job compared exact stdout and required empty stderr. The C host printed
+`C inventory: 42, retained mutation: 77`. The C++ host printed
+`C++ inventory: resource 21, 321 optional round trips`. Each job checked
+the same 32 public names against the header. Earlier Windows jobs exposed
+`cmd.exe` argument quoting and an MSVC shadowing warning in the C host.
+The passing run includes both fixes.
+
+| Runner | Native compiler and linkage evidence |
+| --- | --- |
+| Linux x86-64 | GCC/G++ 15.2.0. C99 and C++17 link with `-L target/release -lblackwall_c` and an rpath, with `nm -D --defined-only` on the SO. [Logs](https://github.com/m1nsook/Blackwall/actions/runs/46173395995/job/141066647062) |
+| macOS arm64 | Apple Clang 21.0.0. C99 and C++17 link with `-L target/release -lblackwall_c` and an rpath, with `nm -gU` on the dylib. [Logs](https://github.com/m1nsook/Blackwall/actions/runs/46173395995/job/141066647203) |
+| Windows x64 MSVC | MSVC 19.52.37029. The C99-compatible host compiles in `/std:c11`, and the C++ host uses `/std:c++17`. Both link `blackwall_c.dll.lib` and load `blackwall_c.dll`. Export inspection uses `dumpbin /exports`. [Logs](https://github.com/m1nsook/Blackwall/actions/runs/46173395995/job/141066646912) |
+
+Linux ASan/UBSan host runs passed locally and in CI using the stock Rust
+release library. Both native executables also passed locally against a
+separately built Linux release cdylib instrumented with nightly Rust
+`-Zsanitizer=address`. GCC/G++ 14.2.0 provided ASan and UBSan for the hosts.
+The nightly Miri strict-provenance run of the Rust adapter's reentrant
+callback test passed, and Miri passed all 11 regular Rust embedding tests
+with the timing probe ignored. The wider workspace Miri attempt under
+default isolation stopped at the filesystem suite's unsupported `mkdir`
+operation. Native sanitizers were exercised on Linux.
+
+### Embedding measurements
+
+The probes ran in a Linux x86-64 VM exposing three vCPUs on an AMD EPYC
+7763, with Rust 1.100.1 in release mode and GCC 14.2.0 with `-O2`. One run
+of `python scripts/test-native.py --benchmark` at `bb8a7a1` measured
+95.043 ms of C process CPU time for 200,000 native-to-guest scalar calls
+and releases (0.475 µs per call). The same count of calls including a
+guest-to-native callback, retained record mutation and result release took
+176.019 ms (0.880 µs per call, checksum 400042).
+
+The release `persistent_heap_probe` at that commit performed 200,000
+updates to an inventory rooted across calls. Every update copied a string
+through a host callback and replaced a record field with the concatenated
+result. One run took 265.099 ms of elapsed time and observed a peak of
+7,662 logical heap bytes, 4,004 logical heap bytes at the end, and 415,488
+collector work units across 1,562 collections. Reproduce with
+`cargo test --locked --release --test embedding persistent_heap_probe -- --ignored --exact --nocapture`.
+The call timings include guest work, callback marshalling and root
+management. These synthetic probes provide no application latency or
+process-memory bound.
+
+### Unsafe boundary and remaining gates
+
+Unsafe operations are confined to the adapter. Numeric pointer checks cover
+counts, multiplication, alignment, null and detectable overlap before
+borrowing a buffer. Valid accessible storage and non-overlap remain caller
+preconditions. Scalar outputs use raw writes and require writable aligned
+storage. The callback pointer and userdata must be valid until close.
+The owner-thread context uses a synchronous, exclusive borrow published for
+the duration of the callback and removed on every return; it cannot call
+guest code. The runtime lease releases the registry borrow before user code
+and restores or faults the slot on exit. The adapter excludes cross-runtime
+operations during callbacks and keeps their explicit error messages
+separate from nested ABI diagnostics. See the [header](include/blackwall.h)
+and the [boundary source](crates/blackwall-c/src/boundary.rs).
+
+Foreign unwind or longjmp, forged nonnull pointers, abrupt termination,
+allocator aborts and library unload with active handles are outside the
+recoverable contract. The collector prepays one arena scan for sweep or mark rollback. A
+collection budget failure rolls marks back within that allowance and leaves
+the session Ready. An invariant failure or Rust callback panic faults the
+session and discards the arena and resource registrations. Faulted sessions
+allow release of outstanding invalidated value tokens and close. A callback
+or guest trap with an intact heap leaves earlier mutations and host effects
+in place. No guest or native
+callback executes during cleanup.
+
+The code-bearing commit and the documentation follow-up `91aeb23` passed
+the hosted native matrix. Watch the [draft PR checks](https://github.com/m1nsook/Blackwall/pull/20/checks)
+for the follow-up coverage of the native registry capacity, bounded
+diagnostics and mutation before instruction-budget exhaustion.
+Independent review of the safe core, unsafe boundary, C header and
+final-head evidence remains required. M3 remains open.
 
 ### Next milestone
 

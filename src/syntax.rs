@@ -21,6 +21,7 @@ pub(crate) enum Type {
     Structural(usize),
     Record(usize),
     Enum(usize),
+    Foreign(usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,6 +46,8 @@ pub(crate) enum Op {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Kind {
     Fn,
+    Extern,
+    Type,
     Import,
     As,
     Pub,
@@ -152,6 +155,8 @@ fn lex(source: &str) -> Result<Vec<Token<'_>>, Error> {
                 }
                 match &source[start..cursor] {
                     "fn" => Kind::Fn,
+                    "extern" => Kind::Extern,
+                    "type" => Kind::Type,
                     "import" => Kind::Import,
                     "as" => Kind::As,
                     "pub" => Kind::Pub,
@@ -368,6 +373,7 @@ pub(crate) struct Ast<'a> {
 pub(crate) enum Nominal<'a> {
     Record(Vec<(Name<'a>, bool, TypeSyntax<'a>)>),
     Enum(Vec<Name<'a>>),
+    Foreign,
 }
 
 pub(crate) struct Function<'a> {
@@ -375,7 +381,7 @@ pub(crate) struct Function<'a> {
     pub name: Name<'a>,
     pub params: Vec<(Name<'a>, TypeSyntax<'a>)>,
     pub result: Option<TypeSyntax<'a>>,
-    pub body: Block<'a>,
+    pub body: Option<Block<'a>>,
     pub end: Span,
 }
 
@@ -448,12 +454,25 @@ pub(crate) fn parse(source: &str) -> Result<Ast<'_>, Error> {
             ));
         }
         let public = parser.take(Kind::Pub);
+        let native = parser.take(Kind::Extern);
         match parser.current().kind {
-            Kind::Struct | Kind::Enum => {
+            Kind::Type if native => {
+                parser.take(Kind::Type);
+                let name = parser.name()?;
+                parser.declaration_end()?;
+                ast.nominals.push((name, Nominal::Foreign, public));
+            }
+            _ if native && public => {
+                return Err(error(
+                    parser.current().span,
+                    "extern functions must be private",
+                ));
+            }
+            Kind::Struct | Kind::Enum if !native => {
                 let (name, nominal) = parser.nominal()?;
                 ast.nominals.push((name, nominal, public));
             }
-            _ => ast.functions.push(parser.function(public)?),
+            _ => ast.functions.push(parser.function(public, native)?),
         }
         parser.separators();
     }
@@ -655,7 +674,18 @@ impl<'a> Parser<'a> {
         }
         Ok(())
     }
-    fn function(&mut self, public: bool) -> Result<Function<'a>, Error> {
+    fn declaration_end(&mut self) -> Result<(), Error> {
+        if self.at(Kind::Eof) || self.take(Kind::Sep) || self.take(Kind::Nl) {
+            Ok(())
+        } else {
+            Err(error(
+                self.current().span,
+                "expected a newline, ';' or end of source",
+            ))
+        }
+    }
+
+    fn function(&mut self, public: bool, native: bool) -> Result<Function<'a>, Error> {
         self.expect(Kind::Fn, "'fn'")?;
         let name = self.name()?;
         self.expect(Kind::LParen, "'('")?;
@@ -676,8 +706,13 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        self.newlines();
-        let body = self.block(1)?;
+        let body = if native {
+            self.declaration_end()?;
+            None
+        } else {
+            self.newlines();
+            Some(self.block(1)?)
+        };
         let end = self.tokens[self.cursor - 1].span;
         Ok(Function {
             public,

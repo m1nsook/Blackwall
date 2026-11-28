@@ -1,6 +1,6 @@
 # M3 — Native interoperability and host capabilities
 
-Status: proposed implementation contract, not implemented.
+Status: experimental M3 contract. See [PLANS.md](../../PLANS.md) for verification and remaining gates.
 Date: 28 November 2026
 
 M3 builds on [M1 language semantics](language-m1.md) and [M2 modules](modules-m2.md). It adds explicit host declarations and exported guest calls. No game-specific code, automatic DLL search, arbitrary native memory access, dynamic guest loading, native threads, async callbacks, guest global variables or public bytecode format.
@@ -30,7 +30,7 @@ A declaration has an identity consisting of the exact resolved package identity,
 
 Compilation remains host-independent: verify typed native-call operands against the declared signatures; no callbacks run during compilation or link. A verified image may be entryless. Existing CLI check and lock accept valid extern declarations without executing or resolving host callbacks; CLI run rejects unlinked extern declarations with an actionable input error before guest execution. The ordinary CLI has only the existing print/output capability. Do not introduce automatic native access through a standard-library module.
 
-Add explicit single-source library compilation (no main requirement) alongside existing application compilation, and preserve project compilation and lock semantics. Exports for host lookup consist of pub guest functions, keyed by package, module and name; private functions and extern declarations are not callable via export lookup. The application main remains private and accessible through an explicit run-main operation. A host may invoke a public function with a checked argument vector and receive its typed return value. No implicit numeric conversions at the host boundary. A compiled image is immutable and may be used by independent runtimes with independent host registries, heap and limits. The safe Rust interface is the reference implementation; a native C adapter uses that interface rather than a second VM.
+Add explicit single-source library compilation (no main requirement) alongside existing application compilation, and preserve project compilation and lock semantics. Exports for host lookup consist of pub guest functions, keyed by package, module and name; private functions and extern declarations are not callable via export lookup. The application main is accessible through an explicit run-main operation and is excluded from export lookup. Project application main must be private. Legacy single-source compilation also accepts the existing public spelling for main. A host may invoke a public function with a checked argument vector and receive its typed return value. No implicit numeric conversions at the host boundary. A compiled image is immutable and may be used by independent runtimes with independent host registries, heap and limits. The safe Rust interface is the reference implementation; a native C adapter uses that interface rather than a second VM.
 
 ## Persistent invocation semantics
 

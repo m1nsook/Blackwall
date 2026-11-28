@@ -35,6 +35,8 @@ pub(crate) struct Unit<'a> {
     pub ast: Ast<'a>,
     pub aliases: HashMap<String, (usize, Span)>,
     pub prefix: String,
+    pub package: &'a str,
+    pub module: &'a str,
 }
 
 impl Unit<'_> {
@@ -296,6 +298,10 @@ impl Graph {
                     ast,
                     aliases,
                     prefix,
+                    package: packages
+                        .get(key.package)
+                        .map_or("<std>", |pkg| &pkg.identity),
+                    module: &key.path,
                 })
             })
             .collect::<Result<Vec<_>, Error>>()

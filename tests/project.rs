@@ -467,3 +467,68 @@ fn dependency_nested_module_can_import_its_own_root_and_share_a_namespace() {
     );
     run(&checked(compile(&packages, &mut files)).program, b"7\n");
 }
+
+#[test]
+fn native_bindings_distinguish_identical_spelling_across_resolved_packages() {
+    use blackwall::embed::{Binding, Scalar, Session, SessionLimits, TypeKind};
+
+    let packages = [
+        package(".", Kind::Lib, &[("one", 1), ("two", 2)]),
+        package("pkgs/one", Kind::Lib, &[]),
+        package("pkgs/two", Kind::Lib, &[]),
+    ];
+    let mut files = Memory::default();
+    files.put(".", "lib", "import dep::one\nimport dep::two\n");
+    for identity in ["pkgs/one", "pkgs/two"] {
+        files.put(
+            identity, "lib",
+            "pub extern type Item\nextern fn read(item: Item) -> Int\npub fn get(item: Item) -> Int { return read(item) }",
+        );
+    }
+    let program = checked(compile(&packages, &mut files)).program;
+    let declarations: Vec<_> = program.externs().collect();
+    assert_eq!(declarations.len(), 2);
+    assert_ne!(declarations[0].parameters[0], declarations[1].parameters[0]);
+    let bindings = declarations
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(index, signature)| {
+            let type_id = signature.parameters[0];
+            let info = program.inspect_type(type_id).unwrap();
+            assert_eq!(info.kind, TypeKind::Foreign);
+            assert_eq!(info.identity.unwrap().package, signature.identity.package);
+            Binding {
+                signature: signature.clone(),
+                callback: Box::new(move |context, args| {
+                    assert_eq!(context.resource_cookie(args[0]).unwrap(), 1);
+                    Ok(context
+                        .create_scalar(Scalar::Int64(index as i64 + 1))
+                        .unwrap())
+                }),
+            }
+        })
+        .collect();
+    let mut session = Session::new(program.clone(), bindings, SessionLimits::default()).unwrap();
+    let (_, value) = session
+        .issue_resource(declarations[0].parameters[0], 1)
+        .unwrap();
+    let exports: Vec<_> = program.exports().collect();
+    let first = exports
+        .iter()
+        .find(|function| function.identity.package == declarations[0].identity.package)
+        .unwrap();
+    let second = exports
+        .iter()
+        .find(|function| function.identity.package == declarations[1].identity.package)
+        .unwrap();
+    assert!(
+        session
+            .invoke_export(&second.identity, &[value], None)
+            .is_err()
+    );
+    let returned = session
+        .invoke_export(&first.identity, &[value], None)
+        .unwrap();
+    assert_eq!(session.read_scalar(returned).unwrap(), Scalar::Int64(1));
+}

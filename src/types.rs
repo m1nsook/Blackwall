@@ -2,6 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{SourceId, Span, syntax::Type};
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Identity {
+    pub package: String,
+    pub module: String,
+    pub name: String,
+}
+
 pub(crate) const MAX_TYPE_DEPTH: usize = 128;
 pub(crate) const MAX_TYPES: usize = 100_000;
 
@@ -25,6 +32,8 @@ pub(crate) struct Layouts {
     pub shapes: Vec<Shape>,
     pub records: Vec<Vec<Field>>,
     pub enums: Vec<Vec<String>>,
+    pub nominal_identities: HashMap<Type, Identity>,
+    pub foreign_count: usize,
     pub constructors: Vec<(usize, Vec<usize>)>,
 }
 
@@ -41,8 +50,17 @@ impl Layouts {
             Type::Structural(id) => id < self.shapes.len(),
             Type::Record(id) => id < self.records.len(),
             Type::Enum(id) => id < self.enums.len(),
+            Type::Foreign(id) => id < self.foreign_count,
             _ => true,
         }
+    }
+
+    pub fn native_type(&self, ty: Type) -> bool {
+        let ty = match self.shape(ty) {
+            Some(Shape::Optional(inner)) => inner,
+            _ => ty,
+        };
+        self.valid_type(ty) && (ty.printable() || matches!(ty, Type::Unit | Type::Foreign(_)))
     }
 
     pub fn valid(&self) -> bool {
