@@ -15,6 +15,7 @@ This repository establishes the language, compiler, execution model, standard li
 ## Project documents
 
 - [Language design charter](docs/vision.md)
+- [Initial language slice](docs/specification/initial-language.md)
 - [Development roadmap](docs/roadmap.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Research and feasibility plan](docs/research/README.md)
