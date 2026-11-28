@@ -53,6 +53,8 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Test current main's wiki generator
+        run: node --test scripts/build-wiki.test.cjs
       - name: Generate wiki from current main
         run: node scripts/build-wiki.cjs "$RUNNER_TEMP/blackwall-wiki"
       - name: Publish generated pages
