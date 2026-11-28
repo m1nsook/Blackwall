@@ -19,9 +19,11 @@ interpreter. See the [implementation contract](docs/implementation/first-executa
 - [x] Implement `bwc check`, `bwc run` and host-provided `print`.
 - [x] Run debug and release conformance suites locally. Configure a Linux, macOS and Windows CI matrix.
 - [x] Document setup, examples, exit codes, resource accounting and constraints.
-- [ ] Verify the hosted CI matrix on the implementation PR.
+- [x] Verify the hosted CI matrix on the implementation PR.
 
 ### Verified on Linux
+
+The checks below passed from a clean checkout of the implementation commit.
 
 Toolchain: Rust and Cargo 1.100.1, rustfmt 1.11.0, Clippy 0.1.100, host
 `x86_64-unknown-linux-gnu`.
@@ -39,8 +41,9 @@ Toolchain: Rust and Cargo 1.100.1, rustfmt 1.11.0, Clippy 0.1.100, host
 Evidence lives with the [CLI tests](tests/cli.rs),
 [language and runtime tests](tests/conformance.rs) and
 [verifier tests](src/bytecode/tests.rs). The [Rust workflow](.github/workflows/rust.yml)
-repeats the checks on the three hosted operating systems. macOS and Windows
-results remain pending.
+passed on Linux, macOS and Windows for implementation commit `f045761`.
+See [PR #11](https://github.com/m1nsook/Blackwall/pull/11) and its
+[hosted conformance run](https://github.com/m1nsook/Blackwall/actions/runs/46160800815).
 
 ### Remaining limitations
 
