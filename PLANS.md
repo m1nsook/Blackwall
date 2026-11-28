@@ -150,7 +150,7 @@ Implementation commit `05eaca3` passed Linux, macOS and Windows in
 and [wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46165385506).
 Final reviewed head 506d685d3165364f40b0e971ed1ff5ed537fa4e2 passed all three Rust jobs in [run 46165532589](https://github.com/m1nsook/Blackwall/actions/runs/46165532589) and [wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46165532596). Independent review verified the hosted checks and Linux logs (49 passed per profile; one ignored exploratory probe), inspected the integrated compiler, verifier, VM and tracing heap, and confirmed the previous interpolation accounting finding was addressed. No independent local rebuild was performed. The [reviewed PR #16](https://github.com/m1nsook/Blackwall/pull/16) was merged at 126b2183d14c25f86569d66edab177a03d746cb3. M1 is complete for the experimental slice; synthetic GC results are not application frame-time guarantees, and compiler resource usage, output/comparison cost and broader fuzzing still require evaluation before untrusted deployment.
 
-## Active milestone M2 — modules and local packages
+## M2 — modules and local packages (completed)
 
 Read the [module specification](docs/specification/modules-m2.md), [package and lockfile contract](docs/implementation/packages-m2.md), and [acceptance gates](docs/implementation/m2-acceptance.md). The contracts specify initial delegated engineering decisions subject to implementation evidence.
 
@@ -161,9 +161,9 @@ Read the [module specification](docs/specification/modules-m2.md), [package and 
 - [x] Exercise cross-source compiler, verifier, VM and collector behavior alongside the M0/M1 regressions.
 - [x] Test relocation, stale-lock rejection, failure atomicity, path and input limits, and adversarial graphs.
 - [x] Verify debug and release tests, exact example output, formatting, Clippy, hosted three-platform CI and Wiki validation at the implementation commit.
-- [ ] Obtain independent review of the final PR head and verify any follow-up changes before closing M2.
+- [x] Obtain independent review of the final PR head and verify any follow-up changes before closing M2.
 
-Continue on `feature/m2-modules-and-packages` in [draft PR #18](https://github.com/m1nsook/Blackwall/pull/18).
+Implementation delivered in [PR #18](https://github.com/m1nsook/Blackwall/pull/18), merged into main.
 The implementation is based on merged M1/M2 specification commit `2df2a58`.
 The unmodified baseline passed all 49 regular tests on Linux.
 
@@ -224,7 +224,7 @@ Clippy passed, debug and release each passed 84 tests with the one
 exploratory probe ignored, and the M2 example again checked and printed
 `Bolts: 10`. See the draft PR for the exact-head hosted runs.
 
-Independent review of the final head remains an acceptance gate.
+Final reviewed head `83dd19e65d7f9a30aec4107b469b2943241b7329` passed [three-platform Rust CI](https://github.com/m1nsook/Blackwall/actions/runs/46168864655) and [Wiki validation](https://github.com/m1nsook/Blackwall/actions/runs/46168864673). Independent review inspected the resolver, filesystem and lock adapter, module/type checking, verifier, source provenance and test coverage; hosted logs confirmed 84 regular tests per profile on Linux, 83 on macOS and Windows, zero failures, one ignored exploratory GC probe and actual Windows symbolic-link coverage. PR #18 was merged at `69138137657ba7441d243b6212fc7abf6ba66923`. No independent local rebuild, relocation/network-trace rerun or exhaustive security/dependency audit was performed. M2 is complete for the experimental scope. Diagnostic qualification for a package directory named std and lock refresh ergonomics are follow-up improvements.
 
 ### Dependency review and limits
 
@@ -250,6 +250,21 @@ of the directory update across power loss remain outside the contract.
 Language and lock formats remain experimental. See the
 [package implementation contract](docs/implementation/packages-m2.md).
 
-### Next milestones
+## Active milestone M3 — native embedding and interoperability
 
-M3 validates native embedding through an independent host. M4 covers tooling, distribution and stabilization. SDK work belongs in a separate repository.
+Read the [embedding language specification](docs/specification/embedding-m3.md), [persistent runtime and native ABI contract](docs/implementation/native-abi-m3.md), and [acceptance gates](docs/implementation/m3-acceptance.md). These are delegated initial engineering choices, subject to implementation and independent review.
+
+- [ ] Baseline M2 and implement explicit native declarations and export metadata through verified bytecode.
+- [ ] Establish safe Rust linked embedding API and independent persistent runtime sessions.
+- [ ] Implement retained typed value handles, persistent collection/accounting, foreign resource revocation and callback context/lifecycle.
+- [ ] Verify legacy CLI compatibility and safe Rust host conformance.
+- [ ] Implement isolated audited C adapter, experimental versioned header, status/ownership contracts and diagnostics.
+- [ ] Build and execute independent C and C++ reference hosts against release shared libraries on Linux, macOS and Windows.
+- [ ] Run workspace formatting, Clippy, debug/release tests, exact examples, native checks and Wiki validation at the final reviewed head.
+- [ ] Record measured embedding overhead, unsafe-boundary review, dependency decisions and remaining limitations.
+
+M3 is specified, not implemented. Core compiler and VM remain safe Rust; any unavoidable unsafe code is restricted to the separately reviewed native adapter. No game-specific API, automatic native discovery or production release.
+
+### Next milestone
+
+M4 covers tooling, distribution and stabilization. SDK work belongs in a separate repository.
