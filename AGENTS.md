@@ -8,7 +8,7 @@ Build an independent, general-purpose, cross-platform language that is intellige
 
 ## Work in coherent batches
 
-Use a single feature/research branch and PR for a meaningful deliverable, with focused commits. Do not open one PR per ADR, trivial document or small internal step. Read PLANS.md for the active milestone. When assigned a milestone, carry it through implementation, integration, tests, documentation and review within the available execution session; do not stop merely because a subtask is finished. Record progress, remaining work, evidence and blockers in PLANS.md so another session can resume. Do not claim ongoing work after a session ends. Respect task and tool boundaries.
+Use a single feature/research branch and PR for a meaningful deliverable, with focused commits. Do not open one PR per ADR, trivial document or small internal step. Read PLANS.md and its linked milestone specifications for the active milestone. When assigned a milestone, carry it through implementation, integration, tests, documentation and review within the available execution session; do not stop merely because a subtask is finished. Record progress, remaining work, evidence and blockers in PLANS.md so another session can resume. Do not claim ongoing work after a session ends. Respect task and tool boundaries.
 
 ## Engineering rules
 
@@ -18,7 +18,7 @@ Use a single feature/research branch and PR for a meaningful deliverable, with f
 - Build positive and negative conformance tests. Preserve source spans through lowering and errors. Verify checked arithmetic in both debug and release. Test failure and resource exhaustion.
 - Never invent test results or claim a feature works because code exists. Run applicable commands when tooling is available; state exact failures or missing tools. A metadata-only GitHub Actions success is not a compiler test.
 - Before adding dependencies, check license, maintenance, necessity and supply-chain exposure. Preserve notices.
-- Use the current default branch as base unless an active integration branch is documented. Avoid destructive branch operations, bypassing required checks or unreviewed changes to workflows. Merge only reviewed, complete PRs with applicable checks passing, using the exact reviewed head when possible.
+- Use the current default branch as base unless an active integration branch is documented. Avoid destructive branch operations, bypassing required checks or unreviewed changes to workflows. Merge only reviewed, complete PRs with applicable engineering checks passing, using the exact reviewed head when possible. Automatic labeling is administrative, not a merge gate unless explicitly required by GitHub.
 - Keep production code separate from discarded experiments. Use the simplest design that meets stated requirements; do not create empty ecosystem crates or speculative public APIs.
 
 ## Completion standard
