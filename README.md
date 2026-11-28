@@ -76,6 +76,9 @@ The [GitHub Wiki](https://github.com/m1nsook/Blackwall/wiki) is generated from `
 - [M2 modules and visibility](docs/specification/modules-m2.md)
 - [M2 local packages and lockfiles](docs/implementation/packages-m2.md)
 - [M2 acceptance gates](docs/implementation/m2-acceptance.md)
+- [M3 native interoperability](docs/specification/embedding-m3.md)
+- [M3 persistent runtime and experimental C ABI](docs/implementation/native-abi-m3.md)
+- [M3 acceptance gates](docs/implementation/m3-acceptance.md)
 - [First executable milestone](docs/implementation/first-executable.md)
 - [Active development plan](PLANS.md)
 - [Engineering instructions](AGENTS.md)
@@ -98,7 +101,7 @@ Use issues to track research questions, architectural decisions, implementation 
 
 ## Status
 
-M0 implements the first executable language slice. M1 implements scalar types, interpolation, optionals, arrays, nominal structs and enums, and tracing collection. M0 and M1 are merged and reviewed. M2 adds explicit modules, local packages, lockfiles and project commands. Its acceptance status is tracked in the development plan. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
+M0 implements the first executable language slice. M1 implements scalar types, interpolation, optionals, arrays, nominal structs and enums, and tracing collection. M0 and M1 are merged and reviewed. M2 adds explicit modules, local packages, lockfiles and project commands. M2 is merged and reviewed. M3 native embedding is specified, not yet implemented. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
 
 ## License
 

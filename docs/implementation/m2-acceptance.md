@@ -1,6 +1,6 @@
 # M2 — Implementation and acceptance gates
 
-Status: implementation and acceptance evidence tracked in [PLANS.md](../../PLANS.md).
+Status: completed for M2; PR #18 merged after independent review. See PLANS.md for exact-head evidence.
 Date: 28 November 2026
 
 Implement [modules and visibility](../specification/modules-m2.md) and [local packages and source loading](packages-m2.md) as one coherent milestone. Read [M1 acceptance](m1-acceptance.md), [managed heap](managed-heap-m1.md) and [PLANS.md](../../PLANS.md). All 49 existing tests are baseline regressions. Do not claim M2 complete before independent review and exact-head checks. Preserve the main branch as stable experimental development; if an execution session ends at a tested checkpoint, keep the same draft PR and record blockers.

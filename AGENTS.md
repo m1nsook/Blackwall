@@ -14,7 +14,7 @@ Use a single feature/research branch and PR for a meaningful deliverable, with f
 
 - Treat accepted ADRs as initial decisions subject to validation, not immutable truths. Record significant deviations and evidence.
 - Keep language semantics independent of bytecode, Rust implementation details and hosts. Do not expand scope just to make architecture look extensible.
-- Prefer safe Rust, minimal dependencies, deterministic diagnostics and explicit resource bounds. Keep unsafe code out of the first slice. No unsafe or unrestricted FFI before a dedicated design and review.
+- Prefer safe Rust, minimal dependencies, deterministic diagnostics and explicit resource bounds. Keep the compiler and VM under forbid(unsafe_code). M3 permits narrowly scoped unsafe code only in a separate C ABI adapter after safe Rust interface validation, with explicit safety comments and independent boundary review. No unrestricted FFI.
 - Build positive and negative conformance tests. Preserve source spans through lowering and errors. Verify checked arithmetic in both debug and release. Test failure and resource exhaustion.
 - Never invent test results or claim a feature works because code exists. Run applicable commands when tooling is available; state exact failures or missing tools. A metadata-only GitHub Actions success is not a compiler test.
 - Before adding dependencies, check license, maintenance, necessity and supply-chain exposure. Preserve notices.
