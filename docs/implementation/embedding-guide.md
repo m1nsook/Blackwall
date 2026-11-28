@@ -89,6 +89,9 @@ already created from it retain the image and can still invoke their export
 tokens. Releasing a value token removes a root. Revoking a resource token
 invalidates the resource. Closing a runtime consumes its token and releases
 its storage. Host resources and callback user data remain host-owned.
+The library issues tokens monotonically from bounded integer domains and
+reports exhaustion before a counter could wrap. Token values are valid
+only within the loaded library instance.
 
 Native callbacks are synchronous on the calling thread. While any native or
 output callback runs, runtime operations on that thread return `BW_BUSY`
@@ -139,5 +142,6 @@ be validated portably. No guest addresses cross the ABI. Callback argument
 arrays and output byte regions are borrowed only until the callback returns.
 Do not retain them, throw, unwind, longjmp, or unload the library while
 callbacks or handles remain active. Rust unwinding is contained where
-recoverable; aborts, process termination and native exceptions crossing an
-ABI boundary are outside the contract.
+recoverable. Rust's process-wide panic hook can run before an unwind is
+caught. Aborts, process termination and native exceptions crossing an ABI
+boundary are outside the contract.
