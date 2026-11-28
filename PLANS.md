@@ -62,9 +62,9 @@ Read the [language specification](docs/specification/language-m1.md), [heap cont
 - [x] Baseline M0 and inspect the frontend, verifier and runtime.
 - [x] Implement canonical scalar aliases, contextual numeric literals, checked conversions and interpolation through verified bytecode.
 - [x] Add category codes, bounded independent diagnostic reporting and CLI excerpts.
-- [ ] Intern structural types and implement optionals, arrays and nominal structs/enums.
-- [ ] Integrate the managed heap, precise bounded tracing and allocation accounting.
-- [ ] Add heap stress, reachability oracle, limit-boundary and aggregate conformance cases.
+- [x] Intern structural types and implement optionals, arrays and nominal structs/enums.
+- [x] Integrate the managed heap, precise bounded tracing and allocation accounting.
+- [x] Add heap stress, reachability oracle, limit-boundary and aggregate conformance cases.
 - [ ] Verify the full M1 example and three-platform CI at the reviewed M1 head.
 - [ ] Record collector measurements and reviewed completion.
 
@@ -97,8 +97,22 @@ The [wiki validation job](https://github.com/m1nsook/Blackwall/actions/runs/4616
 passed. [Draft PR #16](https://github.com/m1nsook/Blackwall/pull/16) has
 no independent review yet.
 
-The complete `examples/m1.bw` program, heap tests and collector measurements
-require aggregate and heap support. M1 remains open.
+The scalar checkpoint predates the integrated results below.
+
+### Integrated M1 verification
+
+The aggregate implementation uses one canonical structural type table, separate
+nominal identities, and a verified generational-handle heap with precise
+mark/sweep. The independent scalar review's interpolation finding is addressed
+by checked sizing and a single charged reservation. Boundary tests also cover
+concatenation and array growth. Adversarial tests cover deep expressions and
+types, typed joins, foreign and stale handles, interrupted collection and real
+guest record/array cycles. The collector uses non-moving logical handles;
+generations protect slot reuse after reclamation.
+
+Local and hosted evidence for the integrated candidate will be recorded below.
+M1 stays open until the required verification and independent review are
+confirmed on the integrated change.
 
 ### Next milestones
 

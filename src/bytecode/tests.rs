@@ -3,6 +3,7 @@ use super::*;
 fn module(code: Vec<Code>) -> Module {
     Module {
         entry: 0,
+        layouts: Layouts::default(),
         constants: vec![
             Constant::Unit,
             Constant::Bool(true),
@@ -241,4 +242,114 @@ fn numeric_constants_and_conversions_are_verified() {
         vec![Code::Constant(2), Code::Convert(Type::Int8, Type::Float)],
         "type or height",
     );
+}
+
+#[test]
+fn aggregate_verifier_rejects_bad_layouts_and_structural_operands() {
+    let base = || {
+        let mut test = module(vec![Code::Constant(0), Code::Return]);
+        test.layouts.shapes = vec![Shape::Array(Type::Int), Shape::Optional(Type::Int)];
+        test.layouts.enums = vec![vec!["Only".into()]];
+        test.layouts.records = vec![vec![crate::types::Field {
+            name: "field".into(),
+            span: Span::default(),
+            ty: Type::Int,
+            mutable: false,
+        }]];
+        test.layouts.constructors = vec![(0, vec![0])];
+        test
+    };
+    for op in [
+        Aggregate::Field(0, 1),
+        Aggregate::FieldStore(0, 0),
+        Aggregate::Variant(0, 1),
+        Aggregate::Variant(1, 0),
+        Aggregate::Index(Type::Structural(19)),
+        Aggregate::Wrap(Type::Structural(0)),
+        Aggregate::Len(Type::Structural(1)),
+        Aggregate::Record(1),
+        Aggregate::Pop(Type::Structural(0), Type::Int),
+    ] {
+        let mut test = base();
+        test.functions[0]
+            .code
+            .push(Instruction(Code::Aggregate(op), Span::default()));
+        assert!(
+            verify(&test)
+                .unwrap_err()
+                .message
+                .contains("invalid bytecode operand"),
+            "{op:?}"
+        );
+    }
+    for shape in [
+        Shape::Array(Type::Structural(2)),
+        Shape::Optional(Type::Structural(1)),
+        Shape::Array(Type::Record(1)),
+        Shape::Array(Type::Int),
+    ] {
+        let mut test = base();
+        test.layouts.shapes.push(shape);
+        assert!(
+            verify(&test).unwrap_err().message.contains("layout table"),
+            "{shape:?}"
+        );
+    }
+    let mut test = base();
+    test.layouts.constructors[0].1[0] = 1;
+    assert!(verify(&test).unwrap_err().message.contains("layout table"));
+
+    let mut test = base();
+    test.functions[0].code.splice(
+        ..0,
+        [
+            Instruction(Code::Constant(1), Span::default()),
+            Instruction(
+                Code::Aggregate(Aggregate::Array(Type::Structural(0), 1)),
+                Span::default(),
+            ),
+        ],
+    );
+    assert!(verify(&test).unwrap_err().message.contains("stack type"));
+}
+
+#[test]
+fn generated_aggregate_branches_require_canonical_join_types() {
+    let mut seed = 71u32;
+    for _ in 0..96 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let mismatched = seed & 16 != 0;
+        let left = Type::Structural(0);
+        let right = if mismatched {
+            Type::Structural(1)
+        } else {
+            left
+        };
+        let depth = 1 + (seed as usize % 12);
+        let mut code = vec![
+            Code::Constant(1),
+            Code::Branch {
+                when: true,
+                target: depth + 3,
+            },
+        ];
+        code.extend(std::iter::repeat_n(
+            Code::Aggregate(Aggregate::Null(left)),
+            depth,
+        ));
+        code.push(Code::Jump(2 * depth + 3));
+        code.extend(std::iter::repeat_n(
+            Code::Aggregate(Aggregate::Null(right)),
+            depth,
+        ));
+        code.extend(std::iter::repeat_n(Code::Drop, depth));
+        code.extend([Code::Constant(0), Code::Return]);
+        let mut test = module(code);
+        test.layouts.shapes = vec![Shape::Optional(Type::Int), Shape::Optional(Type::Bool)];
+        let result = verify(&test);
+        assert_eq!(result.is_err(), mismatched);
+        if let Err(error) = result {
+            assert!(error.message.contains("incompatible bytecode stacks"));
+        }
+    }
 }

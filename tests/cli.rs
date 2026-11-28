@@ -102,3 +102,61 @@ fn run_m1_scalar_example() {
     assert_eq!(run.stdout, b"Count: 4\n1.6\n");
     assert!(run.stderr.is_empty());
 }
+
+#[test]
+fn run_full_m1_example() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/m1.bw");
+    let run = bwc("run", &path);
+    assert!(run.status.success());
+    assert_eq!(run.stdout, b"Count: 4\n1\n4\n1.5\nfalse\n");
+    assert!(run.stderr.is_empty());
+}
+
+#[test]
+fn hostile_nesting_exits_with_a_diagnostic_within_the_timeout() {
+    use std::{
+        process::Stdio,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    let folder =
+        Fixture(std::env::temp_dir().join(format!("blackwall-depth-{}", std::process::id())));
+    std::fs::create_dir(&folder.0).unwrap();
+    let path = folder.0.join("hostile.bw");
+    for source in [
+        format!(
+            "fn main() {{ let x: {}Int{} = [] }}",
+            "Array<".repeat(2500),
+            ">".repeat(2500)
+        ),
+        format!(
+            "fn main() {{ let x = {}1{} }}",
+            "[".repeat(2500),
+            "]".repeat(2500)
+        ),
+        format!("fn main() {{ let x = {}0 }}", "some(1) ?? ".repeat(2500)),
+    ] {
+        std::fs::write(&path, source).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_bwc"))
+            .arg("check")
+            .arg(&path)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert_eq!(status.code(), Some(1));
+                break;
+            }
+            if start.elapsed() > Duration::from_secs(10) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("compiler did not reject adversarial depth within ten seconds");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

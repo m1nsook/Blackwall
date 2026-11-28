@@ -1,14 +1,13 @@
 # M1 — Language expansion specification
 
-Status: initial implementation contract; scalar features in implementation
+Status: implemented on the M1 development branch; see the active plan for verification
 Date: 28 November 2026
 
 This specification extends M0; the existing grammar and observable behavior remain normative except for explicitly described additions. Do not remove existing working syntax. Newly reserved words are a pre-alpha compatibility exception; document them. No game APIs, modules, FFI, concurrency, user-defined generics, exceptions or public bytecode encoding are introduced.
 
-The current scalar implementation supports numeric types and conversions and
-identifier interpolation. The new built-in scalar names and aliases are
-reserved in declarations. The remaining language additions and the managed
-heap are pending. See the [active plan](../../PLANS.md) for verification.
+M1 reserves the keywords `struct`, `enum`, `new` and `null`. It also
+reserves the new built-in type names, aliases and intrinsic names in
+declarations. See the [active plan](../../PLANS.md) for verification.
 
 ## Numeric types
 
@@ -51,6 +50,27 @@ Fields separated by newline or semicolon; implicit terminator before }. Enum var
 M0 strings remain literal, including braces. Add f"Hello {name}" for interpolation, allowing only an identifier inside each placeholder (not arbitrary expressions yet). Double {{ and }} produce literal braces; a single unmatched brace is a syntax error. Existing string escapes remain; no newline within a string. Resolve identifiers at the interpolation site and accept the same scalar types as print (including enum only if formatting is later explicitly specified; for M1 reject enum/Unit/aggregate/optional). Concatenate in lexical order and charge generated strings. No implicit conversion outside print/interpolation.
 
 Add tokens [, ], ., ?, ?? and keywords struct, enum, new, null. Reserve built-in type names and intrinsic names (some, unwrap, is_null, len, push, pop, print). Bracketed array literals and indexing suppress newline tokens just like parentheses; angle brackets in types do not suppress newlines. Type grammar: a built-in scalar or nominal identifier or Array<type>, followed by at most one ?. Nested array type closers are separate > tokens; no shift operator. Postfix index and field read bind tighter than unary; ?? binds below || and is right-associative. All old precedences and termination rules remain. Assignment targets are a mutable local, a final array index or a final mutable field; evaluate receiver/index before RHS, without rereading target. Call statements include intrinsic and ordinary calls; no general discarded-expression statements. new is an expression, not a statement. Named initializers/array elements use comma separation, no trailing commas for M1. No assignment expressions, chained assignment, or implicit field calls.
+
+The following productions extend the [M0 grammar](grammar-v0.md). The scalar
+productions, statement separators and precedence rules above apply throughout.
+
+```text
+declaration = function | struct-declaration | enum-declaration
+type        = (IDENT | "Array" "<" type ">") ["?"]
+postfix     = primary { "[" expression "]" | "." IDENT }
+primary    += "null" | "[" [expression {"," expression}] "]"
+             | "new" IDENT "(" [initializer {"," initializer}] ")"
+             | FLOAT | INTERPOLATED_STRING
+initializer = IDENT ":" expression
+coalesce    = logical-or ["??" coalesce]
+assignment  = target "=" expression
+target      = IDENT | postfix ending in an index or a field selection
+```
+
+Struct field declarations use `let` or `var`, name, colon and type. Enum
+members are bare identifiers. Each member ends with a newline, semicolon or
+the closing brace. A `>` at the end of an array annotation may immediately
+precede the initializer's `=`.
 
 ## Example target program
 

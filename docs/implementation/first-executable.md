@@ -80,7 +80,7 @@ and replace non-tab control characters. Terminal display width can differ for
 combining characters or wide glyphs. Invalid UTF-8 spans get a location when
 available.
 
-Interpolation evaluates identifier loads in source order and assembles text in
-one buffer. Cumulative allocation accounting charges the string header, output
-bytes and capacity growth beyond the bytes charged for the current append.
-The VM keeps the existing immutable string representation.
+Interpolation evaluates identifier loads in source order. The VM measures the
+output and charges its full size before a single exact reservation. Generated
+text uses the [M1 managed heap](managed-heap-m1.md). Immutable program string
+constants remain in verified bytecode.

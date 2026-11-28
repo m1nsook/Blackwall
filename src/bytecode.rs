@@ -4,6 +4,7 @@ use crate::{
     Category, Error, Span,
     hir::{self, Constant, Expr, ExprKind, Operator, Signature, Stmt},
     syntax::{Op, Type},
+    types::{Aggregate, Layouts, Shape},
 };
 
 #[derive(Debug)]
@@ -11,6 +12,7 @@ pub(crate) struct Module {
     pub functions: Vec<Function>,
     pub constants: Vec<Constant>,
     pub entry: usize,
+    pub layouts: Layouts,
 }
 
 #[derive(Debug)]
@@ -29,6 +31,9 @@ pub(crate) enum Code {
     Load(usize),
     Store(usize),
     Drop,
+    Dup,
+    Clear(usize),
+    Aggregate(Aggregate),
     Apply(Operator),
     Jump(usize),
     Branch { when: bool, target: usize },
@@ -66,6 +71,7 @@ pub(crate) fn lower(hir: hir::Hir) -> Module {
         functions,
         constants,
         entry: hir.entry,
+        layouts: hir.layouts,
     }
 }
 
@@ -164,6 +170,9 @@ impl Emitter<'_> {
                 Stmt::Block(body) => self.block(body),
             }
         }
+        for (slot, span) in block.clear {
+            self.emit(Code::Clear(slot), span);
+        }
     }
 
     fn expr(&mut self, expr: Expr) {
@@ -189,6 +198,31 @@ impl Emitter<'_> {
                     self.expr(part);
                 }
                 self.emit(Code::Interpolate(count), span);
+            }
+            ExprKind::Aggregate(op, args) => {
+                for arg in args {
+                    self.expr(arg);
+                }
+                self.emit(Code::Aggregate(op), span);
+            }
+            ExprKind::Coalesce(left, right) => {
+                let optional = left.ty;
+                self.expr(*left);
+                self.emit(Code::Dup, span);
+                self.emit(Code::Aggregate(Aggregate::IsNull(optional)), span);
+                let absent = self.emit(
+                    Code::Branch {
+                        when: true,
+                        target: 0,
+                    },
+                    span,
+                );
+                self.emit(Code::Aggregate(Aggregate::Unwrap(optional)), span);
+                let end = self.emit(Code::Jump(0), span);
+                self.patch(absent);
+                self.emit(Code::Drop, span);
+                self.expr(*right);
+                self.patch(end);
             }
             ExprKind::Convert(from, to, operand) => {
                 self.expr(*operand);
@@ -237,6 +271,12 @@ fn invalid(span: Span, message: &'static str) -> Error {
 }
 
 pub(crate) fn verify(module: &Module) -> Result<(), Error> {
+    if !module.layouts.valid() {
+        return Err(invalid(
+            Span::default(),
+            "invalid bytecode type or layout table",
+        ));
+    }
     match module.functions.get(module.entry) {
         Some(entry)
             if entry.signature.params.is_empty() && entry.signature.result == Type::Unit => {}
@@ -260,7 +300,14 @@ pub(crate) fn verify(module: &Module) -> Result<(), Error> {
 }
 
 fn verify_function(module: &Module, function: &Function, work: &mut usize) -> Result<(), Error> {
-    if function.code.is_empty() || !function.locals.starts_with(&function.signature.params) {
+    if function.code.is_empty()
+        || !function.locals.starts_with(&function.signature.params)
+        || !module.layouts.valid_type(function.signature.result)
+        || !function
+            .locals
+            .iter()
+            .all(|&ty| module.layouts.valid_type(ty))
+    {
         return Err(invalid(
             function.signature.span,
             "invalid bytecode function layout",
@@ -273,13 +320,18 @@ fn verify_function(module: &Module, function: &Function, work: &mut usize) -> Re
     for (pc, &Instruction(op, span)) in function.code.iter().enumerate() {
         let valid = match op {
             Code::Constant(id) => id < module.constants.len(),
-            Code::Load(slot) | Code::Store(slot) => slot < function.locals.len(),
+            Code::Load(slot) | Code::Store(slot) | Code::Clear(slot) => {
+                slot < function.locals.len()
+            }
             Code::Jump(target) | Code::Branch { target, .. } => target < function.code.len(),
             Code::Call(id) => id < module.functions.len(),
             Code::Convert(from, to) => from.numeric() && to.numeric(),
             Code::Interpolate(count) => count <= crate::MAX_SOURCE_BYTES,
+            Code::Aggregate(op) => aggregate_effect(&module.layouts, op).is_some(),
             Code::Apply(operator) => {
-                operator.signature().is_some() && !matches!(operator.0, Op::And | Op::Or)
+                module.layouts.valid_type(operator.1)
+                    && operator.signature().is_some()
+                    && !matches!(operator.0, Op::And | Op::Or)
             }
             _ => true,
         };
@@ -405,6 +457,38 @@ fn transfer(
             pop(&mut state.stack, function.locals[slot])?;
             state.initialized[slot] = true;
         }
+        Code::Clear(slot) => state.initialized[slot] = false,
+        Code::Dup => {
+            let ty = *state
+                .stack
+                .last()
+                .ok_or_else(|| invalid(span, "bytecode stack underflow"))?;
+            state.stack.push(ty);
+        }
+        Code::Aggregate(op) => {
+            let (inputs, result) = aggregate_effect(&module.layouts, op)
+                .ok_or_else(|| invalid(span, "invalid aggregate operand"))?;
+            match inputs {
+                Inputs::Fixed(types) => {
+                    for ty in types.into_iter().rev().flatten() {
+                        pop(&mut state.stack, ty)?;
+                    }
+                }
+                Inputs::Repeated(ty, count) => {
+                    charge(work, count, span)?;
+                    for _ in 0..count {
+                        pop(&mut state.stack, ty)?;
+                    }
+                }
+                Inputs::Fields(fields, order) => {
+                    charge(work, order.len(), span)?;
+                    for &index in order.iter().rev() {
+                        pop(&mut state.stack, fields[index].ty)?;
+                    }
+                }
+            }
+            state.stack.push(result);
+        }
         Code::Drop => {
             state
                 .stack
@@ -463,3 +547,79 @@ fn transfer(
 
 #[cfg(test)]
 mod tests;
+
+enum Inputs<'a> {
+    Fixed([Option<Type>; 3]),
+    Repeated(Type, usize),
+    Fields(&'a [crate::types::Field], &'a [usize]),
+}
+
+fn aggregate_effect(layout: &Layouts, op: Aggregate) -> Option<(Inputs<'_>, Type)> {
+    use Aggregate::*;
+    let fixed = |a, b, c| Inputs::Fixed([a, b, c]);
+    let none = fixed(None, None, None);
+    let one = |a| fixed(Some(a), None, None);
+    let two = |a, b| fixed(Some(a), Some(b), None);
+    let array = |ty| match layout.shape(ty) {
+        Some(Shape::Array(element)) => Some(element),
+        _ => None,
+    };
+    let optional = |ty| match layout.shape(ty) {
+        Some(Shape::Optional(inner)) => Some(inner),
+        _ => None,
+    };
+    Some(match op {
+        Null(ty) => {
+            optional(ty)?;
+            (none, ty)
+        }
+        Wrap(ty) => (one(optional(ty)?), ty),
+        Unwrap(ty) => (one(ty), optional(ty)?),
+        IsNull(ty) => {
+            optional(ty)?;
+            (one(ty), Type::Bool)
+        }
+        Array(ty, count) if count <= crate::MAX_SOURCE_BYTES => {
+            (Inputs::Repeated(array(ty)?, count), ty)
+        }
+        Array(..) => return Option::None,
+        Index(ty) => (two(ty, Type::Int), array(ty)?),
+        IndexStore(ty) => (
+            fixed(
+                Option::Some(ty),
+                Option::Some(Type::Int),
+                Option::Some(array(ty)?),
+            ),
+            Type::Unit,
+        ),
+        Len(ty) => {
+            array(ty)?;
+            (one(ty), Type::Int)
+        }
+        Push(ty) => (two(ty, array(ty)?), Type::Unit),
+        Pop(ty, result) if array(ty)? == optional(result)? => (one(ty), result),
+        Pop(..) => return Option::None,
+        Record(id) => {
+            let (record, order) = layout.constructors.get(id)?;
+            (
+                Inputs::Fields(layout.records.get(*record)?, order),
+                Type::Record(*record),
+            )
+        }
+        Field(record, field) => {
+            let field = layout.records.get(record)?.get(field)?;
+            (one(Type::Record(record)), field.ty)
+        }
+        FieldStore(record, field) => {
+            let field = layout.records.get(record)?.get(field)?;
+            if !field.mutable {
+                return Option::None;
+            }
+            (two(Type::Record(record), field.ty), Type::Unit)
+        }
+        Variant(id, variant) => {
+            layout.enums.get(id)?.get(variant)?;
+            (none, Type::Enum(id))
+        }
+    })
+}

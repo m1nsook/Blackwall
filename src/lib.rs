@@ -4,6 +4,7 @@ mod bytecode;
 mod hir;
 mod numeric;
 mod syntax;
+mod types;
 mod vm;
 
 use std::{fmt, io::Write};
@@ -130,6 +131,32 @@ pub fn compile_diagnostics(bytes: &[u8]) -> Result<Program, Vec<Error>> {
             "source is not valid UTF-8",
         )]
     })?;
+    // The parser bounds both nesting and AST height. Give the recursive
+    // frontend a known stack reserve independent of the embedding thread,
+    // particularly for debug builds on hosts with small default stacks.
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .name("blackwall-compiler".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn_scoped(scope, || compile_source(source))
+            .map_err(|error| {
+                vec![Error::new(
+                    Category::Host,
+                    Span::default(),
+                    format!("could not start compiler: {error}"),
+                )]
+            })?;
+        worker.join().map_err(|_| {
+            vec![Error::new(
+                Category::Internal,
+                Span::default(),
+                "compiler thread failed",
+            )]
+        })?
+    })
+}
+
+fn compile_source(source: &str) -> Result<Program, Vec<Error>> {
     let ast = syntax::parse(source).map_err(|error| vec![error])?;
     let hir = hir::check(&ast)?;
     let module = bytecode::lower(hir);
