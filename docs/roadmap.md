@@ -10,19 +10,19 @@ Development began 28 November 2026. The required direction is an operational lan
 - Compare existing language and embedding architectures.
 - Define a minimal executable language slice and its observable semantics.
 - Specify experiments with acceptance criteria before choosing technologies.
-- Select licensing terms before accepting external contributions or reusing code.
+- Licensing selected: MIT OR Apache-2.0. Review external contributions and third-party code for license compatibility.
 
 Exit: Documented design goals consistent with the owner's requirements and a ranked research backlog. Technical decisions proceed under delegated authority; escalate changes to product scope or major usability trade-offs.
 
 ## Phase 1 — Feasibility
 
-Evaluate implementation languages, execution backends, type semantics, memory representation and host integration. Use bounded experiments; record failures, benchmarks and reproducible commands.
+Validate the selected Rust implementation stack and evaluate execution backends, type semantics, memory representation and host integration. Use bounded experiments; record failures, benchmarks and reproducible commands.
 
 Exit: Enough evidence to select an initial implementation architecture, with unresolved risks documented.
 
 ## Phase 2 — First executable vertical slice (2027 target)
 
-Proposed minimum: accept a .bw file; parse and check a small program; execute functions, variables, arithmetic and control flow; report invalid programs with source locations; run conformance tests. The compiler implementation and execution route remain open.
+Proposed minimum: accept a .bw file; parse and check a small program; execute functions, variables, arithmetic and control flow; report invalid programs with source locations; run conformance tests. Rust is the selected compiler implementation language; the execution route remains open.
 
 Exit: A reproducible standalone demonstration on at least one supported host, with a documented route to cross-platform operation.
 
