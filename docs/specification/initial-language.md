@@ -5,7 +5,7 @@ Date: 28 November 2026
 
 ## Design
 
-Keep the first program small enough to test from source through the VM. Syntax below is the initial direction; a complete lexical grammar, operator precedence and statement termination rules must be established before parser implementation. Use braces for blocks, parentheses for calls, colon for type annotations and -> for return types. Prefer newline-terminated statements; exact newline and optional semicolon handling remains open. Comments: // line comments initially. No automatic string interpolation in this first slice.
+Keep the first program small enough to test from source through the VM. The [initial grammar](grammar-v0.md) defines lexical rules, operator precedence, statement termination and remaining M0 semantic details. Use braces for blocks, parentheses for calls, colon for type annotations and -> for return types. Comments: // line comments initially. No automatic string interpolation in this first slice.
 
 Example:
 
@@ -41,7 +41,7 @@ Expected output: Blackwall, then 3, each on its own line. The minimal print is a
 | Case | Expected result |
 | --- | --- |
 | let x = 1 | inferred Int |
-| var x: Int = 1; x = 2 | valid (semicolon usage illustrative) |
+| var x: Int = 1; x = 2 | valid |
 | let x: Bool = 1 | type error at initializer |
 | let x = 1; x = 2 | immutable binding error |
 | var x = 1; x = "text" | type error at assignment |
@@ -50,9 +50,9 @@ Expected output: Blackwall, then 3, each on its own line. The minimal print is a
 | fn f() -> Int { return true } | return type error |
 | fn f() -> Int { } | missing return error |
 | unknown() | unresolved name error |
-| 9223372036854775807 + 1 | defined overflow trap (or compile-time diagnostic if statically evaluated) |
-| -9223372036854775808 / -1 | defined overflow trap (or compile-time diagnostic if statically evaluated) |
-| 1 / 0 | defined division-by-zero trap (or compile-time diagnostic if statically evaluated) |
+| 9223372036854775807 + 1 | defined overflow trap |
+| -9223372036854775808 / -1 | defined overflow trap |
+| 1 / 0 | defined division-by-zero trap |
 | false && (1 / 0 == 0) | false, right operand not evaluated |
 
-The exact diagnostic codes, lexical grammar and VM instruction representation are not yet specified. These are planned conformance cases, not passing tests.
+The lexical grammar and initial VM contract are specified separately; exact diagnostic codes and public instruction encoding are not yet specified. These are planned conformance cases, not passing tests.
