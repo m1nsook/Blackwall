@@ -42,6 +42,9 @@ The [GitHub Wiki](https://github.com/m1nsook/Blackwall/wiki) is generated from `
 - [Language design charter](docs/vision.md)
 - [Initial language slice](docs/specification/initial-language.md)
 - [Initial grammar](docs/specification/grammar-v0.md)
+- [M1 language expansion specification](docs/specification/language-m1.md)
+- [M1 managed heap contract](docs/implementation/managed-heap-m1.md)
+- [M1 acceptance gates](docs/implementation/m1-acceptance.md)
 - [First executable milestone](docs/implementation/first-executable.md)
 - [Active development plan](PLANS.md)
 - [Engineering instructions](AGENTS.md)
@@ -64,7 +67,7 @@ Use issues to track research questions, architectural decisions, implementation 
 
 ## Status
 
-M0 implements the first executable language slice. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
+M0 implements the first executable language slice. M1 language expansion and managed heap are specified, not yet implemented. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
 
 ## License
 
