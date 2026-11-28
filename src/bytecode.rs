@@ -10,6 +10,7 @@ use crate::{
 #[derive(Debug)]
 pub(crate) struct Module {
     pub functions: Vec<Function>,
+    pub natives: Vec<Signature>,
     pub constants: Vec<Constant>,
     pub entry: Option<usize>,
     pub source_count: usize,
@@ -39,6 +40,7 @@ pub(crate) enum Code {
     Jump(usize),
     Branch { when: bool, target: usize },
     Call(usize),
+    Native(usize),
     Print,
     Convert(Type, Type),
     Interpolate(usize),
@@ -47,31 +49,56 @@ pub(crate) enum Code {
 
 pub(crate) fn lower(hir: hir::Hir, source_count: usize) -> Module {
     let mut constants = Vec::new();
-    let functions = hir
+    let mut next_guest = 0;
+    let mut next_native = 0;
+    let targets: Vec<_> = hir
         .functions
-        .into_iter()
+        .iter()
         .map(|function| {
-            let mut emitter = Emitter {
-                code: Vec::new(),
-                constants: &mut constants,
-            };
-            let returns = function.body.returns;
-            emitter.block(function.body);
-            if !returns {
-                emitter.unit(function.end);
-                emitter.emit(Code::Return, function.end);
-            }
-            Function {
-                signature: function.signature,
-                locals: function.locals,
-                code: emitter.code,
+            if function.body.is_some() {
+                let id = next_guest;
+                next_guest += 1;
+                Code::Call(id)
+            } else {
+                let id = next_native;
+                next_native += 1;
+                Code::Native(id)
             }
         })
         .collect();
+    let entry = hir.entry.map(|id| match targets[id] {
+        Code::Call(id) => id,
+        _ => unreachable!("entry is checked by the frontend"),
+    });
+    let mut functions = Vec::with_capacity(next_guest);
+    let mut natives = Vec::with_capacity(next_native);
+    for function in hir.functions {
+        let Some(body) = function.body else {
+            natives.push(function.signature);
+            continue;
+        };
+        let mut emitter = Emitter {
+            code: Vec::new(),
+            constants: &mut constants,
+            targets: &targets,
+        };
+        let returns = body.returns;
+        emitter.block(body);
+        if !returns {
+            emitter.unit(function.end);
+            emitter.emit(Code::Return, function.end);
+        }
+        functions.push(Function {
+            signature: function.signature,
+            locals: function.locals,
+            code: emitter.code,
+        });
+    }
     Module {
         functions,
+        natives,
         constants,
-        entry: hir.entry,
+        entry,
         source_count,
         layouts: hir.layouts,
     }
@@ -80,6 +107,7 @@ pub(crate) fn lower(hir: hir::Hir, source_count: usize) -> Module {
 struct Emitter<'a> {
     code: Vec<Instruction>,
     constants: &'a mut Vec<Constant>,
+    targets: &'a [Code],
 }
 
 impl Emitter<'_> {
@@ -188,7 +216,7 @@ impl Emitter<'_> {
                 for arg in args {
                     self.expr(arg);
                 }
-                self.emit(Code::Call(id), span);
+                self.emit(self.targets[id], span);
             }
             ExprKind::Print(arg) => {
                 self.expr(*arg);
@@ -309,6 +337,19 @@ pub(crate) fn verify(module: &Module) -> Result<(), Error> {
             "invalid numeric bytecode constant",
         ));
     }
+    for signature in &module.natives {
+        if signature.public
+            || !valid_source(signature.source)
+            || !module.layouts.native_type(signature.result)
+            || signature
+                .params
+                .iter()
+                .any(|&ty| !module.layouts.native_type(ty))
+        {
+            return Err(invalid(signature.span, "invalid bytecode native signature")
+                .in_source(signature.source));
+        }
+    }
     let mut work = MAX_VERIFIER_WORK;
     for function in &module.functions {
         if !valid_source(function.signature.source) {
@@ -349,6 +390,7 @@ fn verify_function(module: &Module, function: &Function, work: &mut usize) -> Re
             }
             Code::Jump(target) | Code::Branch { target, .. } => target < function.code.len(),
             Code::Call(id) => id < module.functions.len(),
+            Code::Native(id) => id < module.natives.len(),
             Code::Convert(from, to) => from.numeric() && to.numeric(),
             Code::Interpolate(count) => count <= crate::MAX_SOURCE_BYTES,
             Code::Aggregate(op) => aggregate_effect(&module.layouts, op).is_some(),
@@ -531,8 +573,12 @@ fn transfer(
             pop(&mut state.stack, Type::Bool)?;
             successors[1] = Some(target);
         }
-        Code::Call(id) => {
-            let signature = &module.functions[id].signature;
+        Code::Call(id) | Code::Native(id) => {
+            let signature = if matches!(op, Code::Native(_)) {
+                &module.natives[id]
+            } else {
+                &module.functions[id].signature
+            };
             charge(work, signature.params.len(), span)?;
             for &ty in signature.params.iter().rev() {
                 pop(&mut state.stack, ty)?;

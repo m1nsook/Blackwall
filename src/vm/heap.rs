@@ -9,14 +9,14 @@ pub(super) struct Handle {
     generation: u64,
 }
 
-pub(super) enum Object<'p> {
-    Array(Vec<Value<'p>>),
-    Record(usize, Vec<Value<'p>>),
+pub(super) enum Object {
+    Array(Vec<Value>),
+    Record(usize, Vec<Value>),
     Text(String),
 }
 
-impl<'p> Object<'p> {
-    fn children(&self) -> &[Value<'p>] {
+impl Object {
+    fn children(&self) -> &[Value] {
         match self {
             Self::Array(values) | Self::Record(_, values) => values,
             Self::Text(_) => &[],
@@ -24,9 +24,9 @@ impl<'p> Object<'p> {
     }
 }
 
-struct Slot<'p> {
+struct Slot {
     generation: u64,
-    object: Option<Object<'p>>,
+    object: Option<Object>,
     bytes: usize,
     marked: bool,
     // A live slot uses this link only while on the collector's worklist.
@@ -35,14 +35,14 @@ struct Slot<'p> {
 }
 
 #[derive(Default)]
-pub(super) struct Heap<'p> {
+pub(super) struct Heap {
     owner: Rc<()>,
-    slots: Vec<Slot<'p>>,
+    slots: Vec<Slot>,
     free: Option<usize>,
     pub live_bytes: usize,
 }
 
-impl<'p> Heap<'p> {
+impl Heap {
     pub fn needs_slot(&self) -> bool {
         self.free.is_none()
     }
@@ -56,7 +56,7 @@ impl<'p> Heap<'p> {
             self.slots
                 .len()
                 .checked_add(1)?
-                .checked_mul(size_of::<Slot<'p>>())
+                .checked_mul(size_of::<Slot>())
         } else {
             Some(0)
         }
@@ -66,7 +66,7 @@ impl<'p> Heap<'p> {
         if self.needs_slot() && self.slots.len() == self.slots.capacity() {
             let required = self.slots.len().checked_add(1).ok_or(ALLOCATION_LIMIT)?;
             let preferred = required.max(self.slots.len().saturating_mul(2)).min(limit);
-            let bytes = |slots: usize| slots.checked_mul(size_of::<Slot<'p>>());
+            let bytes = |slots: usize| slots.checked_mul(size_of::<Slot>());
             let capacity = if bytes(preferred).is_some_and(|size| size <= *cumulative) {
                 preferred
             } else {
@@ -81,7 +81,7 @@ impl<'p> Heap<'p> {
         Ok(())
     }
 
-    pub fn insert(&mut self, object: Object<'p>, bytes: usize) -> Result<Handle, Failure> {
+    pub fn insert(&mut self, object: Object, bytes: usize) -> Result<Handle, Failure> {
         let live = self.live_bytes.checked_add(bytes).ok_or(ALLOCATION_LIMIT)?;
         let index = if let Some(index) = self.free {
             self.free = self.slots[index].link.take();
@@ -124,14 +124,14 @@ impl<'p> Heap<'p> {
         }
     }
 
-    pub fn get(&self, handle: &Handle) -> Result<&Object<'p>, Failure> {
+    pub fn get(&self, handle: &Handle) -> Result<&Object, Failure> {
         self.slots[self.index(handle)?]
             .object
             .as_ref()
             .ok_or(Failure::Internal)
     }
 
-    pub fn get_mut(&mut self, handle: &Handle) -> Result<&mut Object<'p>, Failure> {
+    pub fn get_mut(&mut self, handle: &Handle) -> Result<&mut Object, Failure> {
         let index = self.index(handle)?;
         self.slots[index].object.as_mut().ok_or(Failure::Internal)
     }
@@ -159,12 +159,9 @@ impl<'p> Heap<'p> {
 
     pub fn collect<'root>(
         &mut self,
-        roots: impl IntoIterator<Item = Option<&'root Value<'p>>>,
+        roots: impl IntoIterator<Item = Option<&'root Value>>,
         work: &mut usize,
-    ) -> Result<(), Failure>
-    where
-        'p: 'root,
-    {
+    ) -> Result<(), Failure> {
         fn charge(work: &mut usize, amount: usize) -> Result<(), Failure> {
             *work = work
                 .checked_sub(amount)
@@ -224,21 +221,20 @@ impl<'p> Heap<'p> {
 
 #[cfg(test)]
 pub(super) fn test_slot_bytes() -> usize {
-    size_of::<Slot<'_>>()
+    size_of::<Slot>()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn allocate(heap: &mut Heap<'static>, children: Vec<Value<'static>>) -> Handle {
-        let bytes =
-            size_of::<Object<'static>>() + children.capacity() * size_of::<Value<'static>>();
+    fn allocate(heap: &mut Heap, children: Vec<Value>) -> Handle {
+        let bytes = size_of::<Object>() + children.capacity() * size_of::<Value>();
         heap.reserve_slot(65_536, &mut { usize::MAX }).unwrap();
         heap.insert(Object::Array(children), bytes).unwrap()
     }
 
-    fn reference(handle: &Handle, optional: bool) -> Value<'static> {
+    fn reference(handle: &Handle, optional: bool) -> Value {
         Value {
             atom: Atom::Reference(handle.clone()),
             optional,
@@ -269,7 +265,7 @@ mod tests {
                         paths[i][j] = true;
                         values.push(reference(&handles[j], next() % 2 == 0));
                     }
-                    let growth = values.capacity() * size_of::<Value<'_>>();
+                    let growth = values.capacity() * size_of::<Value>();
                     heap.grow(&handles[i], growth).unwrap();
                 }
                 for through in 0..size {
@@ -358,7 +354,7 @@ mod tests {
                 unreachable!()
             };
             children.push(reference(&peer, false));
-            let growth = children.capacity() * size_of::<Value<'_>>();
+            let growth = children.capacity() * size_of::<Value>();
             heap.grow(&cycle, growth).unwrap();
             for _ in 2..batch_size {
                 allocate(&mut heap, vec![reference(&cycle, false)]);
@@ -379,7 +375,7 @@ mod tests {
             "objects={} elapsed={elapsed:?} mean_pause={:?} max_pause={max:?} peak_live_bytes={peak} peak_slot_bytes={}",
             batches * batch_size,
             total / (2 * batches as u32),
-            heap.slots.capacity() * size_of::<Slot<'_>>()
+            heap.slots.capacity() * size_of::<Slot>()
         );
         assert_eq!(heap.live_bytes, 0);
     }

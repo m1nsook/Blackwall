@@ -5,7 +5,7 @@ use crate::{
     modules::Unit,
     numeric::Number,
     syntax::{self, Expression, Name, Op, Reference, Statement, Type, TypeSyntax},
-    types::{Aggregate, Field, Layouts, Shape, Types},
+    types::{Aggregate, Field, Identity, Layouts, Shape, Types},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +36,8 @@ pub(crate) struct Hir {
 #[derive(Debug)]
 pub(crate) struct Signature {
     pub name: String,
+    pub identity: Identity,
+    pub public: bool,
     pub source: Option<SourceId>,
     pub span: Span,
     pub params: Vec<Type>,
@@ -45,7 +47,7 @@ pub(crate) struct Signature {
 pub(crate) struct Function {
     pub signature: Signature,
     pub locals: Vec<Type>,
-    pub body: Block,
+    pub body: Option<Block>,
     pub end: Span,
 }
 
@@ -68,7 +70,7 @@ pub(crate) enum Stmt {
 pub(crate) enum Constant {
     Numeric(Number),
     Bool(bool),
-    String(String),
+    String(std::sync::Arc<str>),
     Unit,
 }
 
@@ -279,6 +281,7 @@ fn collect_layout<'src>(
             }
             types.layouts.enums[id] = layout;
         }
+        (Type::Foreign(_), syntax::Nominal::Foreign) => {}
         _ => unreachable!("nominal kind is fixed at declaration"),
     }
     Ok(indices)
@@ -319,6 +322,11 @@ pub(crate) fn check<'src>(
                     return Err(duplicate(name, previous.span));
                 }
                 let value = match declaration {
+                    syntax::Nominal::Foreign => {
+                        let id = types.layouts.foreign_count;
+                        types.layouts.foreign_count += 1;
+                        Type::Foreign(id)
+                    }
                     syntax::Nominal::Enum(_) => {
                         let id = types.layouts.enums.len();
                         types.layouts.enums.push(Vec::new());
@@ -331,6 +339,14 @@ pub(crate) fn check<'src>(
                     }
                 };
                 nominal_labels.insert(value, unit.qualify(name.0));
+                types.layouts.nominal_identities.insert(
+                    value,
+                    Identity {
+                        package: unit.package.into(),
+                        module: unit.module.into(),
+                        name: name.0.into(),
+                    },
+                );
                 table.nominals.insert(
                     name.0,
                     Declaration {
@@ -410,7 +426,28 @@ pub(crate) fn check<'src>(
                     Some(ty) => resolve(ty, &mut types, scope, function.public)?,
                     None => Type::Unit,
                 };
+                if function.body.is_none() && params.len() > crate::embed::MAX_ARGUMENTS {
+                    return Err(semantic(
+                        function.name.1,
+                        "extern signature exceeds host argument limit",
+                    ));
+                }
+                if function.body.is_none()
+                    && (!types.layouts.native_type(result)
+                        || params.iter().any(|&ty| !types.layouts.native_type(ty)))
+                {
+                    return Err(semantic(
+                        function.name.1,
+                        "extern signature requires scalar, foreign or optional scalar/foreign types",
+                    ));
+                }
                 Ok(Signature {
+                    identity: Identity {
+                        package: unit.package.into(),
+                        module: unit.module.into(),
+                        name: function.name.0.into(),
+                    },
+                    public: function.public,
                     name: unit.qualify(function.name.0),
                     source: scope.source(scope.id),
                     span: function.name.1,
@@ -436,6 +473,16 @@ pub(crate) fn check<'src>(
             .get("main")
             .ok_or_else(|| vec![semantic(Span::default(), "missing main()").in_source(source)])?;
         let main = &signatures[declaration.value];
+        if units[id]
+            .ast
+            .functions
+            .iter()
+            .any(|f| f.name.0 == "main" && f.body.is_none())
+        {
+            return Err(vec![
+                semantic(main.span, "application main must be a guest function").in_source(source),
+            ]);
+        }
         if !main.params.is_empty() || main.result != Type::Unit || (project && declaration.public) {
             let message = if project && declaration.public {
                 "application main must be private"
@@ -468,8 +515,13 @@ pub(crate) fn check<'src>(
                 for ((name, _), &ty) in function.params.iter().zip(&signature.params) {
                     checker.bind(*name, ty, false)?;
                 }
-                let body = checker.block(&function.body)?;
-                if signature.result != Type::Unit && !body.returns {
+                let body = function
+                    .body
+                    .as_ref()
+                    .map(|body| checker.block(body))
+                    .transpose()?;
+                if signature.result != Type::Unit && body.as_ref().is_some_and(|body| !body.returns)
+                {
                     return Err(semantic(
                         function.end,
                         "function can finish without returning a value",
@@ -996,13 +1048,15 @@ impl<'src> Checker<'_, 'src> {
                 return Ok(constant(Constant::Numeric(number)));
             }
             Expression::Bool(value) => return Ok(constant(Constant::Bool(*value))),
-            Expression::String(value) => return Ok(constant(Constant::String(value.clone()))),
+            Expression::String(value) => {
+                return Ok(constant(Constant::String(value.as_str().into())));
+            }
             Expression::Interpolation(fragments) => {
                 let mut parts = Vec::with_capacity(fragments.len());
                 for fragment in fragments {
                     match fragment {
                         syntax::Fragment::Text(text) => {
-                            parts.push(constant(Constant::String(text.clone())));
+                            parts.push(constant(Constant::String(text.as_str().into())));
                         }
                         syntax::Fragment::Binding(name) => {
                             let slot = self.local(*name)?.slot;

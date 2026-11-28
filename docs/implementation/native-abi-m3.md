@@ -1,6 +1,6 @@
 # M3 — Persistent runtime, resource ownership and experimental C ABI
 
-Status: proposed implementation contract, not implemented.
+Status: experimental M3 contract. See [PLANS.md](../../PLANS.md) for verification and remaining gates.
 Date: 28 November 2026
 
 Read the [language contract](../specification/embedding-m3.md), [managed heap contract](managed-heap-m1.md) and [M2 project contract](packages-m2.md). The goal is an independently embeddable runtime, not a game SDK or a stable production ABI.

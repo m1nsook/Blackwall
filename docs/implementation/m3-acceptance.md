@@ -1,6 +1,6 @@
 # M3 — Implementation and acceptance gates
 
-Status: proposed implementation contract, not implemented.
+Status: experimental M3 contract. See [PLANS.md](../../PLANS.md) for verification and remaining gates.
 Date: 28 November 2026
 
 Read [embedding language specification](../specification/embedding-m3.md), [runtime ownership and ABI](native-abi-m3.md), [M1 heap](managed-heap-m1.md), [M2 packages](packages-m2.md) and [PLANS.md](../../PLANS.md). Preserve all 84 Linux M2 tests (83 on Windows/macOS) and existing examples. One coherent milestone PR; if execution limits require a checkpoint, keep the same draft and record remaining work. Do not publish a release, change license, introduce game code or claim stable ABI/security/real-time guarantees.

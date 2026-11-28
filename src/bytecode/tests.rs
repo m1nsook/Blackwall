@@ -2,6 +2,7 @@ use super::*;
 
 fn module(code: Vec<Code>) -> Module {
     Module {
+        natives: Vec::new(),
         entry: Some(0),
         source_count: 0,
         layouts: Layouts::default(),
@@ -12,6 +13,8 @@ fn module(code: Vec<Code>) -> Module {
         ],
         functions: vec![Function {
             signature: Signature {
+                identity: Default::default(),
+                public: false,
                 source: None,
                 name: "main".into(),
                 span: Span::default(),
@@ -391,4 +394,27 @@ fn verifier_work_at_the_exact_boundary() {
     charge(&mut work, MAX_VERIFIER_WORK, Span::default()).unwrap();
     assert_eq!(work, 0);
     assert!(charge(&mut work, 1, Span::default()).is_err());
+}
+
+#[test]
+fn native_calls_verify_unreachable_indices_and_typed_arguments() {
+    let mut image = module(vec![Code::Constant(0), Code::Return, Code::Native(0)]);
+    assert!(verify(&image).is_err());
+    image.natives.push(Signature {
+        identity: Default::default(),
+        public: false,
+        name: "extern".into(),
+        source: None,
+        span: Span::default(),
+        params: vec![Type::Bool],
+        result: Type::Unit,
+    });
+    assert!(verify(&image).is_ok());
+    image.functions[0].code[1].0 = Code::Native(0);
+    assert!(verify(&image).is_err());
+    image.natives[0].params[0] = Type::Unit;
+    image.functions[0].code[2].0 = Code::Return;
+    assert!(verify(&image).is_ok());
+    image.natives[0].result = Type::Record(0);
+    assert!(verify(&image).is_err());
 }

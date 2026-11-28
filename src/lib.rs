@@ -9,8 +9,8 @@ mod syntax;
 mod types;
 mod vm;
 
-use std::{fmt, io::Write};
-pub use vm::{Frame, Limits, Runtime, State};
+use std::{fmt, io::Write, sync::Arc};
+pub use vm::{Frame, Limits, Runtime, State, embed};
 
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 
@@ -129,7 +129,8 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// An internally verified program. Its representation is private.
-pub struct Program(bytecode::Module);
+#[derive(Clone)]
+pub struct Program(Arc<bytecode::Module>, u32);
 
 pub fn compile(bytes: &[u8]) -> Result<Program, Error> {
     compile_diagnostics(bytes).map_err(|errors| {
@@ -143,6 +144,15 @@ pub fn compile(bytes: &[u8]) -> Result<Program, Error> {
 /// Reports up to 100 independent errors, in source order within each pass.
 /// Lexing and parsing report the first fatal error.
 pub fn compile_diagnostics(bytes: &[u8]) -> Result<Program, Vec<Error>> {
+    compile_mode(bytes, true)
+}
+
+/// Compiles a single source file without an application entry point.
+pub fn compile_library(bytes: &[u8]) -> Result<Program, Vec<Error>> {
+    compile_mode(bytes, false)
+}
+
+fn compile_mode(bytes: &[u8], app: bool) -> Result<Program, Vec<Error>> {
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err(vec![Error::new(
             Category::Input,
@@ -151,7 +161,7 @@ pub fn compile_diagnostics(bytes: &[u8]) -> Result<Program, Vec<Error>> {
         )]);
     }
     let source = utf8(bytes).map_err(|error| vec![error])?;
-    compiler_worker(|| compile_source(source))
+    compiler_worker(|| compile_source(source, app))
 }
 
 fn utf8(bytes: &[u8]) -> Result<&str, Error> {
@@ -196,7 +206,7 @@ fn compiler_worker<T: Send, E: From<Vec<Error>> + Send>(
     })
 }
 
-fn compile_source(source: &str) -> Result<Program, Vec<Error>> {
+fn compile_source(source: &str, app: bool) -> Result<Program, Vec<Error>> {
     let ast = syntax::parse(source).map_err(|error| vec![error])?;
     if let Some(import) = ast.imports.first() {
         return Err(vec![Error::new(
@@ -210,8 +220,10 @@ fn compile_source(source: &str) -> Result<Program, Vec<Error>> {
             ast,
             aliases: Default::default(),
             prefix: String::new(),
+            package: ".",
+            module: "",
         }],
-        Some(0),
+        app.then_some(0),
         false,
     )
 }
@@ -224,7 +236,8 @@ fn compile_units(
     let hir = hir::check(units, entry, project)?;
     let module = bytecode::lower(hir, if project { units.len() } else { 0 });
     bytecode::verify(&module).map_err(|error| vec![error])?;
-    Ok(Program(module))
+    let image = embed::next_image().map_err(|error| vec![error])?;
+    Ok(Program(Arc::new(module), image))
 }
 
 impl Program {

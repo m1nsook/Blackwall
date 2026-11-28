@@ -254,16 +254,59 @@ Language and lock formats remain experimental. See the
 
 Read the [embedding language specification](docs/specification/embedding-m3.md), [persistent runtime and native ABI contract](docs/implementation/native-abi-m3.md), and [acceptance gates](docs/implementation/m3-acceptance.md). These are delegated initial engineering choices, subject to implementation and independent review.
 
-- [ ] Baseline M2 and implement explicit native declarations and export metadata through verified bytecode.
-- [ ] Establish safe Rust linked embedding API and independent persistent runtime sessions.
-- [ ] Implement retained typed value handles, persistent collection/accounting, foreign resource revocation and callback context/lifecycle.
-- [ ] Verify legacy CLI compatibility and safe Rust host conformance.
-- [ ] Implement isolated audited C adapter, experimental versioned header, status/ownership contracts and diagnostics.
-- [ ] Build and execute independent C and C++ reference hosts against release shared libraries on Linux, macOS and Windows.
-- [ ] Run workspace formatting, Clippy, debug/release tests, exact examples, native checks and Wiki validation at the final reviewed head.
-- [ ] Record measured embedding overhead, unsafe-boundary review, dependency decisions and remaining limitations.
+- [x] Baseline M2 and implement explicit native declarations and export metadata through verified bytecode.
+- [x] Establish the safe Rust linked embedding API and independent persistent sessions.
+- [x] Implement retained typed values, persistent collection and accounting, resource revocation, and scoped callbacks.
+- [x] Verify the Rust embedding reference host and the legacy Linux conformance suite.
+- [x] Implement the isolated C adapter, experimental versioned header, ownership guide and diagnostics.
+- [ ] Build and execute both native reference applications against the release shared library on all three supported platforms. Linux passed. macOS and Windows need hosted verification.
+- [ ] Verify workspace, native and Wiki checks and obtain independent review at the final PR head.
 
-M3 is specified, not implemented. Core compiler and VM remain safe Rust; any unavoidable unsafe code is restricted to the separately reviewed native adapter. No game-specific API, automatic native discovery or production release.
+### Implementation and local evidence
+
+The compiler and VM retain `#![forbid(unsafe_code)]`. The adapter depends
+only on the existing compiler crate and the Rust standard library. The
+workspace lock records the adapter and introduces no third-party package.
+The [embedding guide](docs/implementation/embedding-guide.md) describes
+session ownership, the resource contract, commands and platform linkers.
+
+The unmodified M2 baseline passed 84 Linux tests with its collector probe
+ignored. The M3 implementation passed formatting, workspace Clippy, the
+Linux debug suite and the Rust example (exact output `41\n42\n`). The
+Wiki generator tests passed and the generator built 27 pages locally.
+GCC and G++ 14.2 built the independent C99 and C++17 hosts on Linux x86-64.
+Both hosts linked and ran against `libblackwall_c.so`, and GNU nm found the
+32 public symbols declared in the header. The respective stdout lines were
+`C inventory: 42, retained mutation: 77` and
+`C++ inventory: resource 21, 321 optional round trips`, with empty stderr.
+Native host builds instrumented with AddressSanitizer and UndefinedBehaviorSanitizer
+also passed. This instrumentation applied to the C/C++ executables.
+
+### Unsafe boundary and remaining gates
+
+Unsafe operations are confined to the adapter. Numeric pointer checks cover
+counts, multiplication, alignment, null and detectable overlap before
+borrowing a buffer. Valid accessible storage and non-overlap remain caller
+preconditions. Scalar outputs use raw writes and require writable aligned
+storage. The callback pointer and userdata must be valid until close.
+The owner-thread context uses a synchronous, exclusive borrow published for
+the duration of the callback and removed on every return; it cannot call
+guest code. The runtime lease releases the registry borrow before user code
+and restores or faults the slot on exit. The adapter excludes cross-runtime
+operations during callbacks and keeps their explicit error messages
+separate from nested ABI diagnostics. See the [header](include/blackwall.h)
+and the [boundary source](crates/blackwall-c/src/boundary.rs).
+
+Foreign unwind or longjmp, forged nonnull pointers, abrupt termination,
+allocator aborts and library unload with active handles are outside the
+recoverable contract. If collection fails, the persistent session faults and
+discards the arena and values. A callback or guest trap with an intact heap
+leaves earlier mutations and host effects in place. No guest or native
+callback executes during cleanup.
+
+Hosted native execution and independent review of the safe core, unsafe
+boundary, C header and exact-head evidence are required before completion.
+M3 remains open.
 
 ### Next milestone
 

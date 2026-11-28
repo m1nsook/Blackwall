@@ -1,5 +1,6 @@
 use std::{borrow::Cow, io::Write, mem::size_of};
 
+pub mod embed;
 mod heap;
 use heap::{Handle, Heap, Object};
 
@@ -91,19 +92,33 @@ impl<'p> Runtime<'p> {
                 "runtime is not ready",
             ));
         }
+        let module = &self.program.0;
+        let entry = module.entry.ok_or_else(|| {
+            Error::new(
+                Category::Input,
+                Span::default(),
+                "cannot run a library project",
+            )
+        })?;
+        if !module.natives.is_empty() {
+            return Err(Error::new(
+                Category::Input,
+                Span::default(),
+                "unlinked extern declarations; use an embedding host with explicit registrations",
+            ));
+        }
         // Leave a faulted runtime if a host writer unwinds and its caller catches the panic.
         self.state = State::Running;
         let state = ResetState(&mut self.state);
-        let result = Execution {
-            module: &self.program.0,
-            limits: self.limits,
-            stack: Vec::new(),
-            frames: Vec::new(),
-            heap: Heap::default(),
-            allocation_attempts: 0,
+        let result = Execution::new(
+            module,
+            self.limits,
             output,
-        }
-        .run();
+            &mut Heap::default(),
+            &embed::Roots::new(),
+        )
+        .run(entry, &mut embed::Host::default())
+        .map(|_| ());
         drop(state);
         if !matches!(&result, Err(error) if error.category == Category::Internal) {
             self.state = State::Ready;
@@ -121,24 +136,25 @@ impl Drop for ResetState<'_> {
 }
 
 #[derive(Clone, Debug)]
-enum Atom<'p> {
+enum Atom {
     Numeric(Number),
     Bool(bool),
-    Literal(&'p str),
+    Literal(std::sync::Arc<str>),
     Reference(Handle),
     Variant(usize, usize),
+    Foreign(embed::ResourceToken),
     Unit,
     Null,
 }
 
 #[derive(Clone, Debug)]
-struct Value<'p> {
-    atom: Atom<'p>,
+struct Value {
+    atom: Atom,
     optional: bool,
 }
 
-impl<'p> Value<'p> {
-    fn plain(&self) -> Result<&Atom<'p>, Failure> {
+impl Value {
+    fn plain(&self) -> Result<&Atom, Failure> {
         if self.optional {
             Err(Failure::Internal)
         } else {
@@ -147,8 +163,8 @@ impl<'p> Value<'p> {
     }
 }
 
-impl<'p> From<Atom<'p>> for Value<'p> {
-    fn from(atom: Atom<'p>) -> Self {
+impl From<Atom> for Value {
+    fn from(atom: Atom) -> Self {
         Self {
             atom,
             optional: false,
@@ -156,23 +172,23 @@ impl<'p> From<Atom<'p>> for Value<'p> {
     }
 }
 
-impl<'p> From<&'p Constant> for Value<'p> {
-    fn from(constant: &'p Constant) -> Self {
+impl From<&Constant> for Value {
+    fn from(constant: &Constant) -> Self {
         match constant {
             Constant::Numeric(value) => Atom::Numeric(*value),
             Constant::Bool(value) => Atom::Bool(*value),
-            Constant::String(value) => Atom::Literal(value),
+            Constant::String(value) => Atom::Literal(value.clone()),
             Constant::Unit => Atom::Unit,
         }
         .into()
     }
 }
 
-struct Activation<'p> {
+struct Activation {
     function: usize,
     pc: usize,
     base: usize,
-    locals: Vec<Option<Value<'p>>>,
+    locals: Vec<Option<Value>>,
     span: Span,
 }
 
@@ -180,31 +196,50 @@ struct Activation<'p> {
 enum Failure {
     Trap(&'static str),
     Host(std::io::Error),
+    Native(String),
+    Panic,
     Internal,
 }
 
 const INDEX_LIMIT: Failure = Failure::Trap("array index out of bounds");
 const ALLOCATION_LIMIT: Failure = Failure::Trap("guest allocation budget exhausted");
 
-struct Execution<'p, 'o, W> {
-    module: &'p Module,
+struct Execution<'a> {
+    module: &'a Module,
     limits: Limits,
-    stack: Vec<Value<'p>>,
-    frames: Vec<Activation<'p>>,
-    output: &'o mut W,
-    heap: Heap<'p>,
+    stack: Vec<Value>,
+    frames: Vec<Activation>,
+    output: &'a mut dyn Write,
+    heap: &'a mut Heap,
+    roots: &'a embed::Roots,
+    native_roots: embed::Roots,
     allocation_attempts: usize,
+    collection_failed: bool,
 }
 
-impl<'p, W: Write> Execution<'p, '_, W> {
-    fn run(mut self) -> Result<(), Error> {
-        let entry = self.module.entry.ok_or_else(|| {
-            Error::new(
-                Category::Input,
-                Span::default(),
-                "cannot run a library project",
-            )
-        })?;
+impl<'vm> Execution<'vm> {
+    fn new(
+        module: &'vm Module,
+        limits: Limits,
+        output: &'vm mut dyn Write,
+        heap: &'vm mut Heap,
+        roots: &'vm embed::Roots,
+    ) -> Self {
+        Self {
+            module,
+            limits,
+            stack: Vec::new(),
+            frames: Vec::new(),
+            output,
+            heap,
+            roots,
+            native_roots: embed::Roots::new(),
+            allocation_attempts: 0,
+            collection_failed: false,
+        }
+    }
+
+    fn run(&mut self, entry: usize, host: &mut embed::Host) -> Result<Value, Error> {
         let signature = &self
             .module
             .functions
@@ -230,8 +265,14 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 self.limits.instructions.checked_sub(1).ok_or_else(|| {
                     self.error(span, Failure::Trap("instruction budget exhausted"))
                 })?;
-            if self.step(op).map_err(|failure| self.error(span, failure))? {
-                return Ok(());
+            if self
+                .step(op, host)
+                .map_err(|failure| self.error(span, failure))?
+            {
+                return self
+                    .stack
+                    .pop()
+                    .ok_or_else(|| self.error(span, Failure::Internal));
             }
         }
     }
@@ -242,6 +283,10 @@ impl<'p, W: Write> Execution<'p, '_, W> {
             Failure::Host(error) => {
                 Error::new(Category::Host, span, format!("output failed: {error}"))
             }
+            Failure::Panic => {
+                Error::new(Category::Internal, span, "host callback or output panicked")
+            }
+            Failure::Native(message) => Error::new(Category::Host, span, message),
             Failure::Internal => Error::new(Category::Internal, span, "invalid VM state"),
         };
         error.frames = self
@@ -261,7 +306,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         error
     }
 
-    fn frame(&mut self) -> Result<&mut Activation<'p>, Failure> {
+    fn frame(&mut self) -> Result<&mut Activation, Failure> {
         self.frames.last_mut().ok_or(Failure::Internal)
     }
 
@@ -274,7 +319,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         Ok(())
     }
 
-    fn pop(&mut self) -> Result<Value<'p>, Failure> {
+    fn pop(&mut self) -> Result<Value, Failure> {
         let base = self.frame()?.base;
         if self.stack.len() <= base {
             return Err(Failure::Internal);
@@ -282,7 +327,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         self.stack.pop().ok_or(Failure::Internal)
     }
 
-    fn push(&mut self, value: Value<'p>) -> Result<(), Failure> {
+    fn push(&mut self, value: Value) -> Result<(), Failure> {
         if self.stack.len() >= self.limits.operands {
             return Err(Failure::Trap("operand stack limit exceeded"));
         }
@@ -308,7 +353,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         }
         self.charge(
             local_count
-                .checked_mul(size_of::<Option<Value<'_>>>())
+                .checked_mul(size_of::<Option<Value>>())
                 .ok_or(ALLOCATION_LIMIT)?,
         )?;
         let mut locals = Vec::new();
@@ -328,7 +373,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         Ok(())
     }
 
-    fn step(&mut self, op: Code) -> Result<bool, Failure> {
+    fn step(&mut self, op: Code, host: &mut embed::Host) -> Result<bool, Failure> {
         match op {
             Code::Constant(id) => self.push(
                 self.module
@@ -397,6 +442,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 _ => return Err(Failure::Internal),
             },
             Code::Call(id) => self.call(id)?,
+            Code::Native(id) => self.native_call(id, host)?,
             Code::Convert(_, ty) => {
                 let value = self.pop()?;
                 let Atom::Numeric(value) = value.plain()? else {
@@ -418,7 +464,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                     Atom::Numeric(value) => writeln!(self.output, "{value}"),
                     Atom::Bool(value) => writeln!(self.output, "{value}"),
                     atom => {
-                        let text = Self::text(&self.heap, atom)?;
+                        let text = Self::text(self.heap, atom)?;
                         self.output
                             .write_all(text.as_bytes())
                             .and_then(|()| self.output.write_all(b"\n"))
@@ -434,6 +480,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 }
                 self.frames.pop();
                 if self.frames.is_empty() {
+                    self.stack.push(result);
                     return Ok(true);
                 }
                 self.push(result)?;
@@ -565,7 +612,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
     ) -> Result<(), Failure> {
         let start = self.operand_start(count)?;
         let bytes = Self::value_bytes(count)?
-            .checked_add(size_of::<Object<'_>>())
+            .checked_add(size_of::<Object>())
             .ok_or(ALLOCATION_LIMIT)?;
         self.prepare_heap(bytes, bytes, true)?;
         let mut values = Vec::new();
@@ -590,7 +637,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
 
     fn value_bytes(count: usize) -> Result<usize, Failure> {
         count
-            .checked_mul(size_of::<Value<'_>>())
+            .checked_mul(size_of::<Value>())
             .ok_or(ALLOCATION_LIMIT)
     }
 
@@ -629,14 +676,14 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         self.heap.grow(handle, growth)
     }
 
-    fn handle<'a>(value: &'a Value<'p>) -> Result<&'a Handle, Failure> {
+    fn handle(value: &Value) -> Result<&Handle, Failure> {
         match value.plain()? {
             Atom::Reference(handle) => Ok(handle),
             _ => Err(Failure::Internal),
         }
     }
 
-    fn index(value: &Value<'p>) -> Result<usize, Failure> {
+    fn index(value: &Value) -> Result<usize, Failure> {
         match value.plain()? {
             Atom::Numeric(Number::Integer(Type::Int, index)) => {
                 usize::try_from(*index).map_err(|_| INDEX_LIMIT)
@@ -645,14 +692,14 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         }
     }
 
-    fn array(&self, handle: &Handle) -> Result<&Vec<Value<'p>>, Failure> {
+    fn array(&self, handle: &Handle) -> Result<&Vec<Value>, Failure> {
         match self.heap.get(handle)? {
             Object::Array(values) => Ok(values),
             _ => Err(Failure::Internal),
         }
     }
 
-    fn array_mut(&mut self, handle: &Handle) -> Result<&mut Vec<Value<'p>>, Failure> {
+    fn array_mut(&mut self, handle: &Handle) -> Result<&mut Vec<Value>, Failure> {
         match self.heap.get_mut(handle)? {
             Object::Array(values) => Ok(values),
             _ => Err(Failure::Internal),
@@ -673,7 +720,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         cumulative: usize,
         new_slot: bool,
     ) -> Result<(), Failure> {
-        let fits = |heap: &Heap<'_>| {
+        let fits = |heap: &Heap| {
             heap.live_bytes
                 .checked_add(live_growth)
                 .is_some_and(|bytes| bytes <= self.limits.heap_bytes)
@@ -692,17 +739,26 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                         .is_none_or(|cost| cost > remaining)
                 });
         self.allocation_attempts += 1;
-        if self.allocation_attempts >= self.limits.gc_interval || !fits(&self.heap) || slot_pressure
+        if self.allocation_attempts >= self.limits.gc_interval || !fits(self.heap) || slot_pressure
         {
             self.allocation_attempts = 0;
-            let roots = self.stack.iter().map(Some).chain(
-                self.frames
-                    .iter()
-                    .flat_map(|frame| frame.locals.iter().map(Option::as_ref)),
-            );
-            self.heap.collect(roots, &mut self.limits.gc_work)?;
+            let roots = self
+                .roots
+                .values()
+                .chain(self.native_roots.values())
+                .map(|(_, value)| Some(value))
+                .chain(self.stack.iter().map(Some))
+                .chain(
+                    self.frames
+                        .iter()
+                        .flat_map(|frame| frame.locals.iter().map(Option::as_ref)),
+                );
+            if let Err(failure) = self.heap.collect(roots, &mut self.limits.gc_work) {
+                self.collection_failed = true;
+                return Err(failure);
+            }
         }
-        if !fits(&self.heap) {
+        if !fits(self.heap) {
             return Err(Failure::Trap("live heap allocation or slot limit exceeded"));
         }
         self.charge(cumulative)?;
@@ -713,7 +769,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         Ok(())
     }
 
-    fn text<'a>(heap: &'a Heap<'p>, atom: &'a Atom<'p>) -> Result<&'a str, Failure> {
+    fn text<'a>(heap: &'a Heap, atom: &'a Atom) -> Result<&'a str, Failure> {
         match atom {
             Atom::Literal(text) => Ok(text),
             Atom::Reference(handle) => match heap.get(handle)? {
@@ -724,12 +780,12 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         }
     }
 
-    fn scalar_text<'a>(&'a self, value: &'a Value<'p>) -> Result<Cow<'a, str>, Failure> {
+    fn scalar_text<'a>(&'a self, value: &'a Value) -> Result<Cow<'a, str>, Failure> {
         Ok(match value.plain()? {
             Atom::Numeric(value) => Cow::Owned(value.to_string()),
             Atom::Bool(true) => Cow::Borrowed("true"),
             Atom::Bool(false) => Cow::Borrowed("false"),
-            atom => Cow::Borrowed(Self::text(&self.heap, atom)?),
+            atom => Cow::Borrowed(Self::text(self.heap, atom)?),
         })
     }
 
@@ -759,12 +815,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         self.push(Atom::Reference(handle).into())
     }
 
-    fn binary(
-        &self,
-        operator: Operator,
-        left: &Atom<'p>,
-        right: &Atom<'p>,
-    ) -> Result<Atom<'p>, Failure> {
+    fn binary(&self, operator: Operator, left: &Atom, right: &Atom) -> Result<Atom, Failure> {
         use Op::*;
         match (operator, left, right) {
             (Operator(op, _), Atom::Numeric(left), Atom::Numeric(right)) => {
@@ -784,7 +835,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 Ok(Atom::Bool((left == right) == (op == Eq)))
             }
             (Operator(op @ (Eq | Ne), Type::String), left, right) => Ok(Atom::Bool(
-                (Self::text(&self.heap, left)? == Self::text(&self.heap, right)?) == (op == Eq),
+                (Self::text(self.heap, left)? == Self::text(self.heap, right)?) == (op == Eq),
             )),
             _ => Err(Failure::Internal),
         }
@@ -818,8 +869,7 @@ mod tests {
                 (&program, fragments, 1)
             };
             let live = payload.len() * repeats + size_of::<String>();
-            let cumulative =
-                live + heap::test_slot_bytes() + locals * size_of::<Option<Value<'_>>>();
+            let cumulative = live + heap::test_slot_bytes() + locals * size_of::<Option<Value>>();
             let limits = Limits {
                 heap_bytes: live,
                 heap_slots: 1,
@@ -857,9 +907,8 @@ mod tests {
         let program =
             crate::compile(b"fn main() { { let a: Array<Int> = [] } { let b: Array<Int> = [] } }")
                 .unwrap();
-        let cumulative = 2 * size_of::<Option<Value<'_>>>()
-            + 2 * size_of::<Object<'_>>()
-            + heap::test_slot_bytes();
+        let cumulative =
+            2 * size_of::<Option<Value>>() + 2 * size_of::<Object>() + heap::test_slot_bytes();
         let limits = Limits {
             allocation_bytes: cumulative,
             heap_slots: 8,
@@ -884,20 +933,15 @@ mod tests {
     #[test]
     fn failed_growth_keeps_array_length_contents_and_live_charge() {
         let program = crate::compile(b"fn main() {}").unwrap();
-        let original = size_of::<Object<'_>>() + size_of::<Value<'_>>();
+        let original = size_of::<Object>() + size_of::<Value>();
         let limits = Limits {
-            heap_bytes: original + size_of::<Value<'_>>() - 1,
+            heap_bytes: original + size_of::<Value>() - 1,
             ..Limits::default()
         };
-        let mut exec = Execution {
-            module: &program.0,
-            limits,
-            stack: Vec::new(),
-            frames: Vec::new(),
-            output: &mut Vec::new(),
-            heap: Heap::default(),
-            allocation_attempts: 0,
-        };
+        let mut heap = Heap::default();
+        let roots = embed::Roots::new();
+        let mut output = Vec::new();
+        let mut exec = Execution::new(&program.0, limits, &mut output, &mut heap, &roots);
         exec.prepare_heap(original, original, true).unwrap();
         let item = Atom::Bool(true).into();
         let handle = exec
@@ -915,6 +959,6 @@ mod tests {
         assert_eq!(exec.heap.live_bytes, original);
         exec.limits.heap_bytes += 1;
         exec.reserve_array_element(&handle).unwrap();
-        assert_eq!(exec.heap.live_bytes, original + size_of::<Value<'_>>());
+        assert_eq!(exec.heap.live_bytes, original + size_of::<Value>());
     }
 }
