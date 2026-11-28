@@ -41,6 +41,28 @@ See the [grammar](docs/specification/grammar-v0.md) for supported constructs and
 the [implementation contract](docs/implementation/first-executable.md) for
 diagnostics, exit codes and execution limits.
 
+## Work with multiple files
+
+Pass a project directory to `bwc`. Its `Blackwall.toml` declares the project
+kind and any local dependencies. Applications start at `src/main.bw`.
+Libraries start at `src/lib.bw` and support `check` and `lock`.
+
+```sh
+cargo run --locked --bin bwc -- check examples/m2-project
+cargo run --locked --release --bin bwc -- run examples/m2-project
+```
+
+The application prints `Bolts: 10`. It imports a local module, a local
+library, and the compiler's bundled math module. The example passes a mutable
+record through the library and reads the update through an optional array
+element. See the [example entry point](examples/m2-project/src/main.bw).
+
+Run `bwc lock DIR` after changing a manifest or any reachable source file.
+Commit `Blackwall.lock` with the project to share the same dependency graph
+and raw input hashes. Both `check` and `run` require a current lock for
+directory projects. Blackwall resolves projects offline, and the math and
+logic modules ship as ordinary [Blackwall source](stdlib).
+
 ## Project documents
 
 The [GitHub Wiki](https://github.com/m1nsook/Blackwall/wiki) is generated from `docs/` on `main`. Edit canonical documentation in the repository, not the generated wiki. The workflow mirrors generated pages (including Home and sidebar), removes obsolete wiki paths, and validates supported relative Markdown links before publication.
@@ -76,7 +98,7 @@ Use issues to track research questions, architectural decisions, implementation 
 
 ## Status
 
-M0 implements the first executable language slice. M1 implements scalar types, interpolation, optionals, arrays, nominal structs and enums, and tracing collection. M0 and M1 are merged and reviewed. M2 modules and local packages are specified, not yet implemented. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
+M0 implements the first executable language slice. M1 implements scalar types, interpolation, optionals, arrays, nominal structs and enums, and tracing collection. M0 and M1 are merged and reviewed. M2 adds explicit modules, local packages, lockfiles and project commands. Its acceptance status is tracked in the development plan. See [PLANS.md](PLANS.md) for observed validation results and remaining work. Licensed under MIT OR Apache-2.0.
 
 ## License
 

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::{Span, syntax::Type};
+use crate::{SourceId, Span, syntax::Type};
 
 pub(crate) const MAX_TYPE_DEPTH: usize = 128;
 pub(crate) const MAX_TYPES: usize = 100_000;
@@ -15,6 +15,7 @@ pub(crate) enum Shape {
 pub(crate) struct Field {
     pub name: String,
     pub span: Span,
+    pub source: Option<SourceId>,
     pub ty: Type,
     pub mutable: bool,
 }
@@ -132,4 +133,24 @@ pub(crate) enum Aggregate {
     Field(usize, usize),
     FieldStore(usize, usize),
     Variant(usize, usize),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interning_respects_exact_count_and_depth_limits() {
+        let mut types = Types::default();
+        let mut ty = Type::Int;
+        for _ in 0..MAX_TYPE_DEPTH {
+            ty = types.intern(Shape::Array(ty)).unwrap();
+        }
+        assert!(types.intern(Shape::Array(ty)).is_none());
+        for id in MAX_TYPE_DEPTH..MAX_TYPES {
+            types.intern(Shape::Array(Type::Enum(id))).unwrap();
+        }
+        assert!(types.intern(Shape::Array(Type::Enum(MAX_TYPES))).is_none());
+        assert!(types.intern(Shape::Array(Type::Int)).is_some());
+    }
 }

@@ -11,7 +11,8 @@ use crate::{
 pub(crate) struct Module {
     pub functions: Vec<Function>,
     pub constants: Vec<Constant>,
-    pub entry: usize,
+    pub entry: Option<usize>,
+    pub source_count: usize,
     pub layouts: Layouts,
 }
 
@@ -44,7 +45,7 @@ pub(crate) enum Code {
     Return,
 }
 
-pub(crate) fn lower(hir: hir::Hir) -> Module {
+pub(crate) fn lower(hir: hir::Hir, source_count: usize) -> Module {
     let mut constants = Vec::new();
     let functions = hir
         .functions
@@ -71,6 +72,7 @@ pub(crate) fn lower(hir: hir::Hir) -> Module {
         functions,
         constants,
         entry: hir.entry,
+        source_count,
         layouts: hir.layouts,
     }
 }
@@ -277,10 +279,25 @@ pub(crate) fn verify(module: &Module) -> Result<(), Error> {
             "invalid bytecode type or layout table",
         ));
     }
-    match module.functions.get(module.entry) {
-        Some(entry)
-            if entry.signature.params.is_empty() && entry.signature.result == Type::Unit => {}
-        _ => return Err(invalid(Span::default(), "invalid bytecode entry")),
+    if let Some(id) = module.entry
+        && !module.functions.get(id).is_some_and(|entry| {
+            entry.signature.params.is_empty() && entry.signature.result == Type::Unit
+        })
+    {
+        return Err(invalid(Span::default(), "invalid bytecode entry"));
+    }
+    let valid_source = |source: Option<crate::SourceId>| match source {
+        Some(id) => id.index() < module.source_count,
+        None => module.source_count == 0,
+    };
+    if module
+        .layouts
+        .records
+        .iter()
+        .flatten()
+        .any(|field| !valid_source(field.source))
+    {
+        return Err(invalid(Span::default(), "invalid bytecode field source"));
     }
     if module
         .constants
@@ -294,7 +311,14 @@ pub(crate) fn verify(module: &Module) -> Result<(), Error> {
     }
     let mut work = MAX_VERIFIER_WORK;
     for function in &module.functions {
-        verify_function(module, function, &mut work)?;
+        if !valid_source(function.signature.source) {
+            return Err(invalid(
+                function.signature.span,
+                "invalid bytecode function source",
+            ));
+        }
+        verify_function(module, function, &mut work)
+            .map_err(|error| error.in_source(function.signature.source))?;
     }
     Ok(())
 }

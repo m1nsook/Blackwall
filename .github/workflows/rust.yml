@@ -28,3 +28,7 @@ jobs:
       - run: cargo run --locked --release --bin bwc -- run examples/hello.bw
       - run: cargo run --locked --release --bin bwc -- run examples/m1-scalars.bw
       - run: cargo run --locked --release --bin bwc -- run examples/m1.bw
+      - run: cargo run --locked --release --bin bwc -- check examples/m2-project
+      - run: cargo run --locked --release --bin bwc -- run examples/m2-project
+      - name: Report filesystem coverage
+        run: cargo test --locked --test project_cli redirected_manifest_source_dependency_and_lock_are_rejected -- --show-output

@@ -4,7 +4,7 @@ mod heap;
 use heap::{Handle, Heap, Object};
 
 use crate::{
-    Category, Error, Program, Span,
+    Category, Error, Program, SourceId, Span,
     bytecode::{Code, Instruction, Module},
     hir::{Constant, Operator},
     numeric::{Number, Outcome},
@@ -55,6 +55,7 @@ pub enum State {
 #[derive(Debug)]
 pub struct Frame {
     pub function: String,
+    pub source: Option<SourceId>,
     pub span: Span,
 }
 
@@ -197,13 +198,22 @@ struct Execution<'p, 'o, W> {
 
 impl<'p, W: Write> Execution<'p, '_, W> {
     fn run(mut self) -> Result<(), Error> {
-        let entry_span = self
+        let entry = self.module.entry.ok_or_else(|| {
+            Error::new(
+                Category::Input,
+                Span::default(),
+                "cannot run a library project",
+            )
+        })?;
+        let signature = &self
             .module
             .functions
-            .get(self.module.entry)
-            .map_or(Span::default(), |f| f.signature.span);
-        self.call(self.module.entry, entry_span)
-            .map_err(|failure| self.error(entry_span, failure))?;
+            .get(entry)
+            .ok_or_else(|| self.error(Span::default(), Failure::Internal))?
+            .signature;
+        let entry_span = signature.span;
+        self.call(entry)
+            .map_err(|failure| self.error(entry_span, failure).in_source(signature.source))?;
         loop {
             let frame = self.frames.last_mut().expect("an invocation has a frame");
             let span = frame.span;
@@ -220,10 +230,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 self.limits.instructions.checked_sub(1).ok_or_else(|| {
                     self.error(span, Failure::Trap("instruction budget exhausted"))
                 })?;
-            if self
-                .step(op, span)
-                .map_err(|failure| self.error(span, failure))?
-            {
+            if self.step(op).map_err(|failure| self.error(span, failure))? {
                 return Ok(());
             }
         }
@@ -242,18 +249,15 @@ impl<'p, W: Write> Execution<'p, '_, W> {
             .iter()
             .rev()
             .filter_map(|frame| {
+                let signature = &self.module.functions.get(frame.function)?.signature;
                 Some(Frame {
-                    function: self
-                        .module
-                        .functions
-                        .get(frame.function)?
-                        .signature
-                        .name
-                        .clone(),
+                    function: signature.name.clone(),
+                    source: signature.source,
                     span: frame.span,
                 })
             })
             .collect();
+        error.source = error.frames.first().and_then(|frame| frame.source);
         error
     }
 
@@ -287,7 +291,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
         Ok(())
     }
 
-    fn call(&mut self, id: usize, span: Span) -> Result<(), Failure> {
+    fn call(&mut self, id: usize) -> Result<(), Failure> {
         if self.frames.len() >= self.limits.call_frames {
             return Err(Failure::Trap("call frame limit exceeded"));
         }
@@ -319,12 +323,12 @@ impl<'p, W: Write> Execution<'p, '_, W> {
             pc: 0,
             base,
             locals,
-            span,
+            span: target.signature.span,
         });
         Ok(())
     }
 
-    fn step(&mut self, op: Code, span: Span) -> Result<bool, Failure> {
+    fn step(&mut self, op: Code) -> Result<bool, Failure> {
         match op {
             Code::Constant(id) => self.push(
                 self.module
@@ -392,7 +396,7 @@ impl<'p, W: Write> Execution<'p, '_, W> {
                 }
                 _ => return Err(Failure::Internal),
             },
-            Code::Call(id) => self.call(id, span)?,
+            Code::Call(id) => self.call(id)?,
             Code::Convert(_, ty) => {
                 let value = self.pop()?;
                 let Atom::Numeric(value) = value.plain()? else {
