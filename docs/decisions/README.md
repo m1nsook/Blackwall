@@ -19,7 +19,7 @@ Record each significant choice in an ADR with context, requirements, alternative
 | ADR-0011 | Concurrency and scheduling | Open |
 | ADR-0012 | Security and isolation | Open |
 | ADR-0013 | Modules, packages and dependencies | Open |
-| ADR-0014 | Licensing and distribution | Open |
+| [ADR-0014](0014-licensing.md) | Licensing and distribution | Accepted |
 
 ## Established project constraints
 
