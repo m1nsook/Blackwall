@@ -4,7 +4,7 @@ Blackwall is in the research and foundations phase. Contributions should respect
 
 ## Development workflow
 
-Use issues for research, proposals and defects. Start changes on a focused branch from develop and submit a pull request. Document significant architectural decisions, alternatives, evidence and unresolved questions. Include applicable tests and report what was actually verified. Keep experimental work separate from accepted implementation. The project owner delegates routine technical decisions and merging of sufficiently verified changes.
+Use issues for research, proposals and defects. Start a coherent milestone batch on a focused branch from main (unless an active integration branch is documented) and submit a pull request. Read AGENTS.md and PLANS.md, group related work, and update the living plan with verification and blockers. Document significant architectural decisions, alternatives, evidence and unresolved questions. Include applicable tests and report what was actually verified. Keep experimental work separate from accepted implementation. The project owner delegates routine technical decisions and merging of sufficiently verified changes.
 
 ## Licensing
 
