@@ -11,7 +11,7 @@ Record each significant choice in an ADR with context, requirements, alternative
 | [ADR-0003](0003-technology-stack.md) | Implementation language and technology stack | Accepted (validation pending) |
 | [ADR-0004](0004-execution-model.md) | Execution model and initial backend | Accepted (validation pending) |
 | [ADR-0005](0005-type-system.md) | Type system and inference | Accepted (validation pending) |
-| ADR-0006 | Memory and resource management | Open |
+| [ADR-0006](0006-memory-management.md) | Memory and resource management | Accepted (validation pending) |
 | ADR-0007 | Runtime architecture and lifecycle | Open |
 | ADR-0008 | Intermediate representation | Open |
 | ADR-0009 | Embedding and foreign function interface | Open |
