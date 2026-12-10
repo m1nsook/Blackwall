@@ -1,5 +1,13 @@
 # Blackwall
 
+> **Development is moving to [CatLang](https://github.com/m1nsook/catlang/tree/develop).**
+>
+> Blackwall is the historical engineering foundation for CatLang. Independent
+> language development is discontinued in favor of a single successor project.
+> The existing compiler, tests, documentation and licenses remain available.
+> CatLang is adapting the engine; it is not yet a drop-in replacement for `.bw`
+> programs. See the [consolidation plan](https://github.com/m1nsook/catlang/blob/develop/docs/consolidation.md).
+
 Blackwall is an independent, general-purpose programming language and toolchain with an experimental compiler and interpreter.
 
 - Source extension: `.bw`
